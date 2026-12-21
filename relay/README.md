@@ -13,20 +13,23 @@ npm run test:mutation
 npm run dev
 ```
 
-Private services live in `src/lib/server` and read keys through `$env/dynamic/private`. Run `SOURCE_COMMIT=local npm run build` and `npm start` to serve the production app at `http://localhost:3000`.
+Private services live in `src/lib/server`, are imported as `#lib/server/...` and read keys from `process.env`. Run `SOURCE_COMMIT=local npm run build` and `npm start` to serve the production app at `http://localhost:3000`.
 
 ## Tests
 
 Only functionality, property and mutation tests:
 
 - `npm test` runs Vitest. Property tests use fast-check.
-- `npm run test:mutation` runs Stryker and fails below a 100% mutation score.
+- `npm run test:mutation` runs Stryker on every source file and fails below a 100% mutation score.
+- `node scripts/mutate-changed.mjs origin/main` runs Stryker on the source files changed since `origin/main` and fails if any mutant in them survives. CI runs it on every pull request.
+- `npm run test:e2e` runs Playwright against a running relay, on a desktop and a phone viewport. Set `APP_URL` to the relay and `EXPECTED_COMMIT` to the commit it was built from. CI runs it against the production image.
+- `npm run scan:secrets` runs secretlint on every tracked file.
 
 No test may call 190.
 
 ## Error logging
 
-`src/hooks.server.ts` logs every server error as one JSON line on stderr, with an id, time, status, method, path, error name, message and stack. Status 500 and up logs as `error`, below as `warn`. The error page shows the id, so a report can be matched to its log line in Coolify.
+`src/hooks.server.ts` logs every server error as one JSON line on stderr, with an id, time, the kind SvelteKit gives the error (`app`, `framework`, `validation` or `unknown`), status, method, path, error name, message and stack. Unknown errors and status 500 and up log as `error`, the rest as `warn`. The error page shows the id, so a report can be matched to its log line in Coolify.
 
 ## Environment variables
 

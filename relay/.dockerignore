@@ -7,3 +7,7 @@ build
 *.log
 .stryker-tmp
 reports
+test-results
+e2e
+playwright.config.ts
+scripts

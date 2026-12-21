@@ -2,8 +2,12 @@ import { inspect } from 'node:util';
 
 export type LogLevel = 'warn' | 'error';
 
+/** The kind SvelteKit gives an error it hands to the handleError hook. */
+export type ErrorKind = 'app' | 'framework' | 'unknown' | 'validation';
+
 export interface ErrorContext {
   id: string;
+  kind: ErrorKind;
   status: number;
   method: string;
   path: string;
@@ -14,6 +18,7 @@ export interface ErrorEntry {
   level: LogLevel;
   time: string;
   id: string;
+  kind: ErrorKind;
   status: number;
   method: string;
   path: string;
@@ -22,15 +27,16 @@ export interface ErrorEntry {
   stack: string | null;
 }
 
-export function levelFor(status: number): LogLevel {
-  return status >= 500 ? 'error' : 'warn';
+export function levelFor(kind: ErrorKind, status: number): LogLevel {
+  return kind === 'unknown' || status >= 500 ? 'error' : 'warn';
 }
 
 export function errorEntry(error: unknown, context: ErrorContext): ErrorEntry {
   const base = {
-    level: levelFor(context.status),
+    level: levelFor(context.kind, context.status),
     time: context.time.toISOString(),
     id: context.id,
+    kind: context.kind,
     status: context.status,
     method: context.method,
     path: context.path

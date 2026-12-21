@@ -5,7 +5,7 @@ COPY package.json package-lock.json ./
 RUN --mount=type=secret,id=build_ca \
     if [ -f /run/secrets/build_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/build_ca; fi; \
     npm install --global npm@11.9.0 --ignore-scripts && npm ci --ignore-scripts
-COPY svelte.config.js vite.config.js tsconfig.json ./
+COPY vite.config.js tsconfig.json ./
 COPY src ./src
 COPY static ./static
 ARG SOURCE_COMMIT
