@@ -1,0 +1,83 @@
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { dataDir } from './settings.js';
+
+const SCHEMA_VERSION = 1;
+const SCHEMA = `
+  CREATE TABLE owners (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    phone TEXT NOT NULL UNIQUE,
+    whatsapp TEXT,
+    email TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  ) STRICT;
+  CREATE TABLE contacts (
+    owner_id TEXT PRIMARY KEY REFERENCES owners (id),
+    name TEXT NOT NULL,
+    phone TEXT NOT NULL,
+    whatsapp TEXT,
+    email TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+  ) STRICT;
+  CREATE TABLE pairing_codes (
+    code_hash TEXT PRIMARY KEY,
+    owner_id TEXT NOT NULL REFERENCES owners (id),
+    expires_at INTEGER NOT NULL
+  ) STRICT;
+  CREATE TABLE phones (
+    id TEXT PRIMARY KEY,
+    owner_id TEXT NOT NULL REFERENCES owners (id),
+    public_key TEXT NOT NULL UNIQUE,
+    paired_at INTEGER NOT NULL,
+    highest_number INTEGER NOT NULL DEFAULT 0
+  ) STRICT;
+  CREATE TABLE request_numbers (
+    phone_id TEXT NOT NULL REFERENCES phones (id),
+    number INTEGER NOT NULL,
+    PRIMARY KEY (phone_id, number)
+  ) STRICT, WITHOUT ROWID;
+  PRAGMA user_version = ${SCHEMA_VERSION};
+`;
+
+/** Runs the work as one change: all of it is kept, or none if it throws. */
+export function inTransaction<T>(db: DatabaseSync, work: () => T): T {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const result = work();
+    db.exec('COMMIT');
+    return result;
+  } catch (error) {
+    // On some errors, such as a full disk, SQLite has undone the transaction itself, and a second rollback would hide the error.
+    if (db.isTransaction) db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+/** Creates the tables in a new database, and refuses one another version of the relay wrote. */
+export function prepareSchema(db: DatabaseSync): void {
+  inTransaction(db, () => {
+    const { user_version: version } = db.prepare('PRAGMA user_version').get() as { user_version: number };
+    if (version === 0) db.exec(SCHEMA);
+    else if (version !== SCHEMA_VERSION) throw new Error(`The database is version ${version}; this relay reads version ${SCHEMA_VERSION}`);
+  });
+}
+
+export function openDatabase(dir: string): DatabaseSync {
+  const db = new DatabaseSync(join(dir, 'relay.db'), { timeout: 5000 });
+  try {
+    prepareSchema(db);
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+  return db;
+}
+
+let opened: DatabaseSync | undefined;
+
+/** The relay's one database handle, opened on first use. */
+export function database(): DatabaseSync {
+  opened ??= openDatabase(dataDir());
+  return opened;
+}

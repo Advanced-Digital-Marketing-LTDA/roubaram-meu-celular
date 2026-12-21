@@ -22,10 +22,53 @@ Only functionality, property and mutation tests:
 - `npm test` runs Vitest. Property tests use fast-check.
 - `npm run test:mutation` runs Stryker on every source file and fails below a 100% mutation score.
 - `node scripts/mutate-changed.mjs origin/main` runs Stryker on the source files changed since `origin/main`, and on the sources of changed tests. It fails if any mutant in them survives, or if a changed file is neither mutated nor covered by the E2E suite (`src/app.html` and `.svelte` files). Type declarations (`.d.ts`) and the gate's own entry scripts (`scripts/mutate-changed.mjs`, `scripts/scan-secrets.mjs`) are skipped. Run it from `relay/`. CI runs the base branch's copy of the script and its Stryker configs, so a pull request cannot weaken the gate that checks it; a change to the gate takes effect once it is merged. CI runs it on every pull request.
-- `npm run test:e2e` runs Playwright against a running relay, on a desktop and a phone viewport. Set `APP_URL` to the relay and `EXPECTED_COMMIT` to the commit it was built from. CI runs it against the production image.
+- `npm run test:e2e` runs Playwright against a running relay, on a desktop and a phone viewport. Set `APP_URL` to the relay, `EXPECTED_COMMIT` to the commit it was built from and `SETUP_KEY` to the relay's setup key. CI runs it against the production image.
 - `npm run scan:secrets` runs secretlint on every tracked file in the repo, relay and android. CI runs it on every pull request.
 
 No test may call 190.
+
+## Pairing a phone
+
+Open `/parear`, type the setup key, and fill in the owner and the trusted contact. The page shows a QR code that pairs one phone and works for 10 minutes. A new code for the same owner replaces the earlier one. Sending the form again with the same owner phone number updates both people and gives a code for another phone. The trusted contact changes only here, never from a phone, so a thief holding the phone cannot take over the alerts.
+
+The QR code holds `<ORIGIN>/parear#<code>`. The phone makes a P-256 key pair, keeps the private key, and sends:
+
+```
+POST /api/v1/pair
+{"code": "...", "publicKey": "<base64 SPKI DER>", "signature": "<base64 DER>"}
+```
+
+The signature covers `RMC1-PAIR`, the code and the public key, joined by line feeds. The answer is `201 {"phoneId": "..."}`. A phone that never gets the answer makes a new key and scans a new QR code.
+
+## Signed requests
+
+A paired phone signs every request with ECDSA P-256 and SHA-256, in three headers: `x-rmc-phone` (phone id), `x-rmc-number` (request number) and `x-rmc-signature` (base64 DER). The signature covers these lines, joined by line feeds:
+
+```
+RMC1
+<method>
+<path and query>
+<phone id>
+<request number>
+<SHA-256 of the body, lowercase hex>
+```
+
+Every request, pairing included, sends `Content-Type: application/json`; SvelteKit refuses a `POST` or `PUT` without it as a cross-site form.
+
+Request numbers are whole numbers from 1 that the phone never uses twice. They may arrive out of order, and the relay refuses one it has seen or one 1,000 or more below the highest it has seen. The phone's clock takes no part, because a thief can change it.
+
+| Answer | Meaning |
+| --- | --- |
+| `400` | The request number, JSON or data is not valid |
+| `401` | Not signed, phone not paired, or the signature does not match |
+| `403` | The pairing code was used, replaced or has expired. As plain text: the content type was missing or wrong; SvelteKit answers that itself, before the relay's error logging |
+| `409` | The request was carried out before, or is too old; or the phone is paired already. Sending it again gives the same answer |
+
+Events and positions (RMC-11) bring the first signed routes. A signed route does its work inside `carryOut` from `#lib/server/requests.js`. It keeps the request number and the work's changes together: after a `500` the phone can send the same request again.
+
+## Database
+
+Owners, trusted contacts, pairing codes (hashed), phones and request numbers are in SQLite, built into Node, in `relay.db` inside `DATA_DIR`. A request fails with a logged error if the folder is missing or the database comes from another version of the relay.
 
 ## Error logging
 
@@ -38,8 +81,8 @@ No test may call 190.
 | `HOST`, `PORT` | Bind address. Coolify: `0.0.0.0` and `3000` |
 | `ORIGIN` | Public HTTPS origin, `https://rmc.advanceddigitalmarketingltda.com` |
 | `SOURCE_COMMIT` | Required build input: full commit SHA from Coolify, or `local`. The build fails without it. `/build.json` reports it |
-| `RESEND_API_KEY` | Resend API key for email alerts |
-| `RESEND_FROM` | Verified Resend sender address |
+| `DATA_DIR` | Existing folder for the database. Coolify: `/data`, on persistent storage |
+| `SETUP_KEY` | Key Andrew types on `/parear`, 32 characters or more |
 | `TWILIO_ACCOUNT_SID` | Twilio account SID for SMS and voice alerts |
 | `TWILIO_AUTH_TOKEN` | Twilio auth token |
 | `TWILIO_FROM_NUMBER` | Twilio sending number in E.164 form |
@@ -48,11 +91,11 @@ Andrew enters the provider values in Coolify as runtime variables. `.env.example
 
 ## Docker and Coolify
 
-Coolify builds only this folder. In the Coolify application, set Base Directory `/relay`, the Dockerfile build pack, Dockerfile location `/Dockerfile`, port `3000`, and runtime `HOST=0.0.0.0`, `PORT=3000` and `ORIGIN`. Turn on source commit availability in Advanced → Build.
+Coolify builds only this folder. In the Coolify application, set Base Directory `/relay`, the Dockerfile build pack, Dockerfile location `/Dockerfile`, port `3000`, and runtime `HOST=0.0.0.0`, `PORT=3000`, `ORIGIN`, `DATA_DIR=/data` and `SETUP_KEY`. Add persistent storage mounted at `/data`; without it, every deploy starts with an empty database. Turn on source commit availability in Advanced → Build.
 
 ```sh
 docker build --build-arg SOURCE_COMMIT=local -t rmc-relay .
-docker run --rm -p 127.0.0.1:3000:3000 -e ORIGIN=http://localhost:3000 rmc-relay
+docker run --rm -p 127.0.0.1:3000:3000 -e ORIGIN=http://localhost:3000 -e DATA_DIR=/data -e SETUP_KEY -v rmc-data:/data rmc-relay
 ```
 
 Check the home page, a missing route returning 404, `/healthz` returning `ok`, and `/build.json` matching the deployed revision. The page blocks indexing.

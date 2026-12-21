@@ -27,7 +27,8 @@ For relay changes, also build the image and run the end-to-end tests against it:
 
 ```sh
 docker build --build-arg SOURCE_COMMIT=local -t rmc-relay .
-docker run -d --name rmc-relay --read-only --tmpfs /tmp -e ORIGIN=http://127.0.0.1:4330 -p 127.0.0.1:4330:3000 rmc-relay
+export SETUP_KEY=$(openssl rand -hex 32)
+docker run -d --name rmc-relay --read-only --tmpfs /tmp -v rmc-data:/data -e ORIGIN=http://127.0.0.1:4330 -e DATA_DIR=/data -e SETUP_KEY -p 127.0.0.1:4330:3000 rmc-relay
 APP_URL=http://127.0.0.1:4330 EXPECTED_COMMIT=local npm run test:e2e
 ```
 

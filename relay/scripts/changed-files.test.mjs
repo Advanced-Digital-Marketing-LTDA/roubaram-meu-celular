@@ -47,8 +47,8 @@ describe('mutationTargets', () => {
     expect(mutationTargets(['src/notes.test.ts.json'], everything)).toEqual({ mutate: [], uncovered: ['src/notes.test.ts.json'] });
   });
 
-  it('lists each source once, however many of its files changed', () => {
-    fc.assert(
+  it('lists each source once, however many of its files changed', async () => {
+    await fc.assert(
       fc.property(fc.array(fc.constantFrom('src/hooks.server.ts', 'src/hooks.server.test.ts'), { minLength: 1 }), changed => {
         expect(mutationTargets(changed, existing(['src/hooks.server.ts'])).mutate).toEqual(['src/hooks.server.ts']);
       })

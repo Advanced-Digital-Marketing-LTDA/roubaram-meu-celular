@@ -1,0 +1,101 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { database } from '#lib/server/database.js';
+import { sha256Hex } from '#lib/server/signatures.js';
+import { qrPath } from '#lib/server/qr.js';
+import { actions } from './+page.server';
+
+const KEY = 'k'.repeat(32);
+const typed = {
+  setupKey: KEY,
+  ownerName: 'Ana', ownerPhone: '+5511900000001', ownerWhatsapp: '', ownerEmail: 'ana@example.com',
+  contactName: 'Caio', contactPhone: '+5511900000002', contactWhatsapp: '+5511900000003', contactEmail: 'caio@example.com'
+};
+const dir = mkdtempSync(join(tmpdir(), 'rmc-'));
+let write: ReturnType<typeof vi.spyOn>;
+
+beforeAll(() => {
+  vi.stubEnv('DATA_DIR', dir);
+  vi.stubEnv('SETUP_KEY', KEY);
+  vi.stubEnv('ORIGIN', 'https://relay.example');
+});
+beforeEach(() => { write = vi.spyOn(process.stderr, 'write').mockReturnValue(true); });
+afterEach(() => vi.restoreAllMocks());
+afterAll(() => {
+  database().close();
+  vi.unstubAllEnvs();
+  rmSync(dir, { recursive: true });
+});
+
+function submit(fields: Record<string, string | File>) {
+  const body = new FormData();
+  for (const [name, value] of Object.entries(fields)) body.set(name, value);
+  const url = new URL('https://host-header.example/parear');
+  return actions.default({ request: new Request(url, { method: 'POST', body }), url } as Parameters<typeof actions.default>[0]);
+}
+const rows = (table: string) => database().prepare(`SELECT * FROM ${table}`).all().map(row => ({ ...row }));
+const logs = () => write.mock.calls.map((call: unknown[]) => JSON.parse(String(call[0])));
+
+it('refuses a wrong setup key, stores nothing and never sends the key back', async () => {
+  const result = await submit({ ...typed, setupKey: 'wrong', contactPhone: '1' });
+  const { setupKey, ...values } = { ...typed, contactPhone: '1' };
+  expect(result).toMatchObject({ status: 403, data: { wrongKey: true, invalid: [], values } });
+  expect(JSON.stringify(result)).not.toContain('wrong"');
+  expect(rows('owners')).toEqual([]);
+  expect(logs()).toEqual([expect.objectContaining({ status: 403, path: '/parear', message: 'Setup key is wrong' })]);
+});
+
+it('stores nothing when ORIGIN is missing', async () => {
+  vi.stubEnv('ORIGIN', undefined);
+  try {
+    await expect(submit(typed)).rejects.toThrow('ORIGIN');
+  } finally {
+    vi.stubEnv('ORIGIN', 'https://relay.example');
+  }
+  expect(rows('owners')).toEqual([]);
+  expect(rows('pairing_codes')).toEqual([]);
+});
+
+it('names every wrong field of both people, stores nothing and logs no personal data', async () => {
+  const result = await submit({ ...typed, ownerEmail: 'secret', contactPhone: '1234' });
+  expect(result).toMatchObject({ status: 400, data: { wrongKey: false, invalid: ['ownerEmail', 'contactPhone'], values: { ownerEmail: 'secret', contactPhone: '1234' } } });
+  expect(rows('owners')).toEqual([]);
+  expect(logs()).toEqual([expect.objectContaining({ status: 400, message: 'Form is not valid: ownerEmail, contactPhone' })]);
+});
+
+it.each(['ownerPhone', 'contactPhone', 'ownerWhatsapp', 'contactWhatsapp'])('refuses a form where only %s is wrong', async field => {
+  expect(await submit({ ...typed, [field]: '1234' })).toMatchObject({ status: 400, data: { invalid: [field] } });
+  expect(rows('owners')).toEqual([]);
+});
+
+it('refuses a form with a missing field or a file in place of text', async () => {
+  const { ownerName, ...rest } = typed;
+  expect(await submit({ ...rest, ownerEmail: new File(['x'], 'x') })).toMatchObject({ status: 400, data: { invalid: ['ownerName', 'ownerEmail'], values: { ownerName: '', ownerEmail: '' } } });
+});
+
+it('stores both people and gives a QR code that opens this relay with the new code', async () => {
+  const result = await submit(typed) as { link: string; qr: unknown };
+  const [owner] = rows('owners');
+  expect(owner).toMatchObject({ name: 'Ana', phone: '+5511900000001', whatsapp: null, email: 'ana@example.com' });
+  expect(rows('contacts')).toEqual([expect.objectContaining({ owner_id: owner.id, name: 'Caio', phone: '+5511900000002', whatsapp: '+5511900000003', email: 'caio@example.com' })]);
+  const [page, code] = result.link.split('#');
+  expect(page).toBe('https://relay.example/parear');
+  const [stored] = rows('pairing_codes');
+  expect(stored).toMatchObject({ code_hash: sha256Hex(code), owner_id: owner.id });
+  expect(Math.abs(Number(stored.expires_at) - Date.now() - 600_000)).toBeLessThan(60_000);
+  expect(result.qr).toEqual(qrPath(result.link));
+  expect(logs()).toEqual([]);
+});
+
+it('keeps nothing when the code cannot be stored', async () => {
+  const before = rows('owners');
+  database().exec("CREATE TRIGGER stop BEFORE INSERT ON pairing_codes BEGIN SELECT RAISE(ABORT, 'disk problem'); END");
+  try {
+    await expect(submit({ ...typed, ownerPhone: '+5511900000009' })).rejects.toThrow('disk problem');
+  } finally {
+    database().exec('DROP TRIGGER stop');
+  }
+  expect(rows('owners')).toEqual(before);
+});

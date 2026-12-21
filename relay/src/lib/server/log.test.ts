@@ -21,8 +21,8 @@ describe('levelFor', () => {
     expect(levelFor('framework', 500)).toBe('error');
   });
 
-  it('is error for any unknown error, whatever its status', () => {
-    fc.assert(
+  it('is error for any unknown error, whatever its status', async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: 100, max: 599 }), status => {
         expect(levelFor('unknown', status)).toBe('error');
       })
@@ -58,8 +58,8 @@ describe('errorEntry', () => {
     expect(entry).toMatchObject({ level: 'warn', name: 'NonError', message: '{ code: 7 }', stack: null });
   });
 
-  it('turns any thrown value and context into one line of JSON that keeps the context', () => {
-    fc.assert(
+  it('turns any thrown value and context into one line of JSON that keeps the context', async () => {
+    await fc.assert(
       fc.property(fc.anything(), contexts, (thrown, ctx) => {
         const line = formatEntry(errorEntry(thrown, ctx));
         expect(line.endsWith('\n')).toBe(true);
@@ -78,8 +78,8 @@ describe('errorEntry', () => {
     );
   });
 
-  it('keeps any Error message exactly', () => {
-    fc.assert(
+  it('keeps any Error message exactly', async () => {
+    await fc.assert(
       fc.property(fc.string(), contexts, (message, ctx) => {
         expect(JSON.parse(formatEntry(errorEntry(new Error(message), ctx))).message).toBe(message);
       })
