@@ -13,7 +13,7 @@ npm run test:mutation
 npm run dev
 ```
 
-Private services live in `src/lib/server` and read keys through `$env/dynamic/private`. Run `npm run build` and `npm start` to serve the production app at `http://localhost:3000`.
+Private services live in `src/lib/server` and read keys through `$env/dynamic/private`. Run `SOURCE_COMMIT=local npm run build` and `npm start` to serve the production app at `http://localhost:3000`.
 
 ## Tests
 
@@ -34,7 +34,7 @@ No test may call 190.
 | --- | --- |
 | `HOST`, `PORT` | Bind address. Coolify: `0.0.0.0` and `3000` |
 | `ORIGIN` | Public HTTPS origin, `https://rmc.advanceddigitalmarketingltda.com` |
-| `SOURCE_COMMIT` | Build input from Coolify; `/build.json` reports it |
+| `SOURCE_COMMIT` | Required build input: full commit SHA from Coolify, or `local`. The build fails without it. `/build.json` reports it |
 | `RESEND_API_KEY` | Resend API key for email alerts |
 | `RESEND_FROM` | Verified Resend sender address |
 | `TWILIO_ACCOUNT_SID` | Twilio account SID for SMS and voice alerts |
@@ -48,7 +48,7 @@ Andrew enters the provider values in Coolify as runtime variables. `.env.example
 Coolify builds only this folder. In the Coolify application, set Base Directory `/relay`, the Dockerfile build pack, Dockerfile location `/Dockerfile`, port `3000`, and runtime `HOST=0.0.0.0`, `PORT=3000` and `ORIGIN`. Turn on source commit availability in Advanced → Build.
 
 ```sh
-docker build -t rmc-relay .
+docker build --build-arg SOURCE_COMMIT=local -t rmc-relay .
 docker run --rm -p 127.0.0.1:3000:3000 -e ORIGIN=http://localhost:3000 rmc-relay
 ```
 

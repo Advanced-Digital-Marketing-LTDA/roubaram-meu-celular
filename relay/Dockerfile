@@ -8,7 +8,7 @@ RUN --mount=type=secret,id=build_ca \
 COPY svelte.config.js vite.config.js tsconfig.json ./
 COPY src ./src
 COPY static ./static
-ARG SOURCE_COMMIT=local
+ARG SOURCE_COMMIT
 RUN npm run check && npm run build && npm prune --omit=dev --ignore-scripts --no-audit --no-fund
 
 FROM node:24.19.0-slim

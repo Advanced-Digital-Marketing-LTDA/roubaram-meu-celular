@@ -10,8 +10,12 @@ async function load(commit: string | undefined) {
 afterEach(() => vi.unstubAllEnvs());
 
 describe('GET /build.json', () => {
-  it('reports local when SOURCE_COMMIT is unset', async () => {
-    const { GET } = await load(undefined);
+  it('refuses to build when SOURCE_COMMIT is unset', async () => {
+    await expect(load(undefined)).rejects.toThrow('SOURCE_COMMIT must be a full GitHub commit SHA or local');
+  });
+
+  it('reports local when SOURCE_COMMIT is local', async () => {
+    const { GET } = await load('local');
     expect(await GET().json()).toEqual({ commit: 'local' });
   });
 
@@ -32,7 +36,7 @@ describe('GET /build.json', () => {
   it('refuses any value that is not a full SHA or local', async () => {
     await fc.assert(
       fc.asyncProperty(
-        fc.string({ minLength: 1 }).filter(s => s !== 'local' && !/^[a-f0-9]{40}$/i.test(s)),
+        fc.string().filter(s => s !== 'local' && !/^[a-fA-F0-9]{40}$/.test(s)),
         async value => {
           await expect(load(value)).rejects.toThrow('SOURCE_COMMIT must be a full GitHub commit SHA or local');
         }

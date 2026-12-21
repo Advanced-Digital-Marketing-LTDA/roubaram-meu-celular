@@ -27,6 +27,8 @@ jobs:
       - run: npm test
       - run: npm run test:mutation
       - run: npm run build
+        env:
+          SOURCE_COMMIT: ${{ github.sha }}
       - name: Build production image
         run: docker build --build-arg SOURCE_COMMIT=${{ github.sha }} -t rmc-relay .
       - name: Check container

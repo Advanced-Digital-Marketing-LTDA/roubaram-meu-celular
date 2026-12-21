@@ -1,6 +1,6 @@
 # Repository guidance
 
-One repo, two folders: `relay` (SvelteKit, adapter-node, deployed by Coolify from `/relay`) and `android` (started from OwnDroid, GPL-3.0; keep OwnDroid's license notice in that folder).
+One repo for the relay and the Android app. `relay` holds the SvelteKit relay (adapter-node, deployed by Coolify from `/relay`). The Android app goes in an `android` folder started from OwnDroid (GPL-3.0); keep OwnDroid's license notice in that folder.
 
 - Tests: only functionality, property and mutation tests. No content tests.
 - No fallbacks. Log every error.
@@ -15,5 +15,5 @@ npm ci --ignore-scripts
 npm run check
 npm test
 npm run test:mutation
-npm run build
+SOURCE_COMMIT=local npm run build
 ```
