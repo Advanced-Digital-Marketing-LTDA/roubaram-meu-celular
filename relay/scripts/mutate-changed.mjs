@@ -1,11 +1,14 @@
 // Runs Stryker on the relay source files a pull request changes and fails if any mutant in them survives.
 import { spawnSync } from 'node:child_process';
-import { matchesGlob } from 'node:path';
+import { dirname, matchesGlob } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { unmutated } from '../stryker.config.mjs';
 
+// Paths and Stryker are relative to the relay folder, wherever the script is started from.
+const relay = dirname(dirname(fileURLToPath(import.meta.url)));
 const base = process.argv[2];
 if (!base) throw new Error('Pass the base commit or branch to compare against, for example origin/main');
-const diff = spawnSync('git', ['diff', '--name-only', '--diff-filter=AMR', '--relative', `${base}...HEAD`, '--', 'src'], { encoding: 'utf8' });
+const diff = spawnSync('git', ['diff', '--name-only', '--diff-filter=AMR', '--relative', `${base}...HEAD`, '--', 'src'], { cwd: relay, encoding: 'utf8' });
 if (diff.error) throw diff.error;
 if (diff.status !== 0) throw new Error(`git diff ${base}...HEAD failed with status ${diff.status}: ${diff.stderr}`);
 const changed = diff.stdout.split('\n').filter(Boolean);
@@ -20,7 +23,7 @@ if (files.length === 0) {
   process.exit(0);
 }
 console.log(`Mutating ${files.length} changed file(s):\n${files.join('\n')}`);
-const run = spawnSync('npx', ['--no-install', 'stryker', 'run', 'stryker.changed.config.mjs', '--mutate', files.join(',')], { stdio: 'inherit' });
+const run = spawnSync('npx', ['--no-install', 'stryker', 'run', 'stryker.changed.config.mjs', '--mutate', files.join(',')], { cwd: relay, stdio: 'inherit' });
 if (run.error) throw run.error;
 if (run.signal) throw new Error(`Stryker was stopped by ${run.signal}`);
 process.exit(run.status);

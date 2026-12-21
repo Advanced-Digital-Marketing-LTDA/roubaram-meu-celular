@@ -38,7 +38,7 @@ test('robots.txt blocks every crawler from the whole site', async ({ request }) 
 });
 
 test.describe('missing page', () => {
-  test.use({ allowedStatuses: [404] });
+  test.use({ allowedResponses: [{ path: '/nao-existe', status: 404 }] });
 
   test('returns 404 with a new error id each time, and its link goes home without reloading the page', async ({ page }) => {
     const response = await page.goto('/nao-existe', { waitUntil: 'networkidle' });

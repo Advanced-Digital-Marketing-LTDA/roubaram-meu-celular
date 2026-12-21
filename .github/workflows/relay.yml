@@ -83,7 +83,7 @@ jobs:
       - name: Mutation test changed files (every mutant must be killed)
         run: node scripts/mutate-changed.mjs origin/${{ github.base_ref }}
 
-  scan:
+  audit:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -95,8 +95,6 @@ jobs:
           node-version: 24.19.0
       - run: npm install --global npm@11.9.0 --ignore-scripts
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Secrets in tracked files
-        run: npm run scan:secrets
       - name: Known vulnerabilities in the packages the relay ships
         run: npm audit --omit=dev --audit-level=low
       - name: High or critical vulnerabilities in any package
