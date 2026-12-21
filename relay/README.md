@@ -53,6 +53,8 @@ RMC1
 <SHA-256 of the body, lowercase hex>
 ```
 
+Every request, pairing included, sends `Content-Type: application/json`; SvelteKit refuses a `POST` or `PUT` without it as a cross-site form.
+
 Request numbers are whole numbers from 1 that the phone never uses twice. They may arrive out of order, and the relay refuses one it has seen or one 1,000 or more below the highest it has seen. The phone's clock takes no part, because a thief can change it.
 
 | Answer | Meaning |
@@ -83,8 +85,6 @@ Owners, trusted contacts, pairing codes (hashed), phones and request numbers are
 | `SOURCE_COMMIT` | Required build input: full commit SHA from Coolify, or `local`. The build fails without it. `/build.json` reports it |
 | `DATA_DIR` | Existing folder for the database. Coolify: `/data`, on persistent storage |
 | `SETUP_KEY` | Key Andrew types on `/parear`, 32 characters or more |
-| `RESEND_API_KEY` | Resend API key for email alerts |
-| `RESEND_FROM` | Verified Resend sender address |
 | `TWILIO_ACCOUNT_SID` | Twilio account SID for SMS and voice alerts |
 | `TWILIO_AUTH_TOKEN` | Twilio auth token |
 | `TWILIO_FROM_NUMBER` | Twilio sending number in E.164 form |
