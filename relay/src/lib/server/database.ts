@@ -67,7 +67,12 @@ export function prepareSchema(db: DatabaseSync): void {
 
 export function openDatabase(dir: string): DatabaseSync {
   const db = new DatabaseSync(join(dir, 'relay.db'), { timeout: 5000 });
-  prepareSchema(db);
+  try {
+    prepareSchema(db);
+  } catch (error) {
+    db.close();
+    throw error;
+  }
   return db;
 }
 

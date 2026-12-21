@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import * as fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import { prepareSchema } from './database';
 import { parsePerson, saveContact, saveOwner } from './people';
 
@@ -9,6 +9,8 @@ const contact = { name: 'Caio', phone: '+5511900000002', whatsapp: '+55119000000
 
 function memoryDatabase() {
   const db = new DatabaseSync(':memory:');
+  // Node crashes when a test worker stops with a database open.
+  onTestFinished(() => db.close());
   prepareSchema(db);
   return db;
 }
@@ -41,10 +43,10 @@ describe('parsePerson', () => {
     expect(parsePerson({ ...typed, [field]: value })).toMatchObject({ person: { [field]: value } });
   });
 
-  it('gives a person it would accept again unchanged', () => {
+  it('gives a person it would accept again unchanged', async () => {
     const digits = fc.stringMatching(/^[1-9][0-9]{7,14}$/).map(number => `+${number}`);
     const input = fc.record({ name: fc.string(), phone: digits, whatsapp: fc.option(digits), email: fc.emailAddress() });
-    fc.assert(fc.property(input, value => {
+    await fc.assert(fc.property(input, value => {
       const result = parsePerson(value);
       if ('person' in result) expect(parsePerson(result.person)).toEqual(result);
       else expect(result.invalid.length).toBeGreaterThan(0);

@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, type KeyObject } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { inTransaction } from './database.js';
 import { refuse } from './refusals.js';
@@ -14,12 +14,19 @@ export function newPairingCode(db: DatabaseSync, ownerId: string, now: number): 
   return code;
 }
 
+function readPhoneKey(publicKey: string): KeyObject {
+  try {
+    return readPublicKey(publicKey);
+  } catch (error) {
+    return refuse(400, `Public key is not a P-256 key: ${error}`);
+  }
+}
+
 /** Pairs the phone that scanned a QR code and gives its new id. The code is used up only when the phone is paired. */
 export function pairPhone(db: DatabaseSync, input: unknown, now: number): string {
   const { code, publicKey, signature }: Record<string, unknown> = Object(input);
   if (typeof code !== 'string' || typeof publicKey !== 'string' || typeof signature !== 'string') return refuse(400, 'Pairing request is not valid');
-  const key = readPublicKey(publicKey);
-  if (key === null) return refuse(400, 'Public key is not a P-256 key');
+  const key = readPhoneKey(publicKey);
   if (!isSignedBy(key, pairingText(code, publicKey), signature)) return refuse(401, 'Signature does not match');
 
   return inTransaction(db, () => {

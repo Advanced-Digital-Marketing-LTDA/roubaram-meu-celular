@@ -1,3 +1,4 @@
+import type { KeyObject } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { inTransaction } from './database.js';
 import { refuse } from './refusals.js';
@@ -28,6 +29,14 @@ export function takeNumber(db: DatabaseSync, phoneId: string, number: number): '
   return 'taken';
 }
 
+function readStoredKey(phoneId: string, publicKey: string): KeyObject {
+  try {
+    return readPublicKey(publicKey);
+  } catch (error) {
+    throw new Error(`The stored key of phone ${phoneId} cannot be read: ${error}`);
+  }
+}
+
 /** Checks that a paired phone signed the request, and refuses any other request. */
 async function readSigned(db: DatabaseSync, request: Request): Promise<SignedRequest> {
   const phoneId = request.headers.get('x-rmc-phone');
@@ -38,8 +47,7 @@ async function readSigned(db: DatabaseSync, request: Request): Promise<SignedReq
 
   const phone = db.prepare('SELECT owner_id, public_key FROM phones WHERE id = ?').get(phoneId) as { owner_id: string; public_key: string } | undefined;
   if (phone === undefined) return refuse(401, 'Phone is not paired');
-  const key = readPublicKey(phone.public_key);
-  if (key === null) throw new Error(`The stored key of phone ${phoneId} cannot be read`);
+  const key = readStoredKey(phoneId, phone.public_key);
 
   const { pathname, search } = new URL(request.url);
   const body = new Uint8Array(await request.arrayBuffer());

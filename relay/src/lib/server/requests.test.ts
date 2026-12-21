@@ -1,7 +1,7 @@
 import { generateKeyPairSync, sign } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import * as fc from 'fast-check';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { prepareSchema } from './database';
 import { carryOut, readJson, takeNumber, type SignedRequest } from './requests';
 import { requestText } from './signatures';
@@ -22,6 +22,8 @@ beforeEach(() => {
   addPhone('p1');
   addPhone('p2');
 });
+// Node crashes when a test worker stops with a database open.
+afterEach(() => db.close());
 
 function signedRequest(number: string, { phoneId = 'p1', sent = '{"a":1}', url = URL_, method = 'PUT', drop = '' } = {}) {
   const body = '{"a":1}';
@@ -36,8 +38,8 @@ const readSigned = (from: DatabaseSync, request: Request) => carryOut(from, requ
 const refusal = (status: number, message: string) => expect.objectContaining({ status, body: expect.objectContaining({ message }) });
 
 describe('takeNumber', () => {
-  it('takes each number once, in any order inside the window', () => {
-    fc.assert(fc.property(fc.uniqueArray(fc.integer({ min: 1, max: 1000 }), { minLength: 1 }), numbers => {
+  it('takes each number once, in any order inside the window', async () => {
+    await fc.assert(fc.property(fc.uniqueArray(fc.integer({ min: 1, max: 1000 }), { minLength: 1 }), numbers => {
       db.exec("DELETE FROM request_numbers; UPDATE phones SET highest_number = 0");
       for (const number of numbers) expect(takeNumber(db, 'p1', number)).toBe('taken');
       for (const number of numbers) expect(takeNumber(db, 'p1', number)).toBe('repeated');
@@ -91,7 +93,7 @@ describe('carryOut', () => {
 
   it('fails loudly when the stored key is damaged', async () => {
     db.exec("UPDATE phones SET public_key = 'AAAA' WHERE id = 'p1'");
-    await expect(readSigned(db, signedRequest('1'))).rejects.toThrow('stored key of phone p1');
+    await expect(readSigned(db, signedRequest('1'))).rejects.toThrow(/^The stored key of phone p1 cannot be read: Error: \S/);
   });
 
   it.each([
@@ -137,8 +139,8 @@ describe('carryOut, with work that changes records', () => {
 });
 
 describe('readJson', () => {
-  it('reads any JSON value', () => {
-    fc.assert(fc.property(fc.jsonValue(), value => {
+  it('reads any JSON value', async () => {
+    await fc.assert(fc.property(fc.jsonValue(), value => {
       const text = JSON.stringify(value);
       expect(readJson(Buffer.from(text))).toEqual(JSON.parse(text));
     }));

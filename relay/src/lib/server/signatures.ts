@@ -21,16 +21,12 @@ export function pairingText(code: string, publicKey: string): string {
   return ['RMC1-PAIR', code, publicKey].join('\n');
 }
 
-/** Reads a P-256 public key written as base64 SPKI DER, or gives null when it is anything else or written any other way. */
-export function readPublicKey(base64: string): KeyObject | null {
-  try {
-    const key = createPublicKey({ key: Buffer.from(base64, 'base64'), format: 'der', type: 'spki' });
-    const canonical = key.export({ format: 'der', type: 'spki' }).toString('base64') === base64;
-    return canonical && key.export({ format: 'jwk' }).crv === 'P-256' ? key : null;
-  } catch {
-    // Node throws on bytes that are no key at all. The caller refuses the request, and that refusal is logged.
-    return null;
-  }
+/** Reads a P-256 public key written as base64 SPKI DER, and throws when it is anything else or written any other way. */
+export function readPublicKey(base64: string): KeyObject {
+  const key = createPublicKey({ key: Buffer.from(base64, 'base64'), format: 'der', type: 'spki' });
+  const canonical = key.export({ format: 'der', type: 'spki' }).toString('base64') === base64;
+  if (!canonical || key.export({ format: 'jwk' }).crv !== 'P-256') throw new Error('The key is not P-256 in base64 SPKI DER');
+  return key;
 }
 
 /** Checks a base64 DER ECDSA signature made with SHA-256. */

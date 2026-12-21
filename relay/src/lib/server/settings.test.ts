@@ -7,10 +7,10 @@ afterEach(() => vi.unstubAllEnvs());
 const KEY = 'k'.repeat(32);
 
 describe('isSetupKey', () => {
-  it('accepts only the exact key', () => {
+  it('accepts only the exact key', async () => {
     vi.stubEnv('SETUP_KEY', KEY);
     expect(isSetupKey(KEY)).toBe(true);
-    fc.assert(fc.property(fc.string(), given => isSetupKey(given) === (given === KEY)));
+    await fc.assert(fc.property(fc.string(), given => isSetupKey(given) === (given === KEY)));
     expect(isSetupKey(KEY + 'k')).toBe(false);
   });
 

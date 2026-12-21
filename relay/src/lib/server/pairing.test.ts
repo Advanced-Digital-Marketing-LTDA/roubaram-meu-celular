@@ -1,6 +1,6 @@
 import { generateKeyPairSync, sign } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { prepareSchema } from './database';
 import { newPairingCode, pairPhone } from './pairing';
 import { pairingText } from './signatures';
@@ -14,6 +14,8 @@ beforeEach(() => {
   prepareSchema(db);
   db.exec("INSERT INTO owners (id, name, phone, email, created_at) VALUES ('o1', 'A', '+1', 'a@b.co', 1), ('o2', 'B', '+2', 'b@b.co', 1)");
 });
+// Node crashes when a test worker stops with a database open.
+afterEach(() => db.close());
 
 function newPhone() {
   const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
@@ -21,7 +23,7 @@ function newPhone() {
   return { key, request: (code: string) => ({ code, publicKey: key, signature: sign('sha256', Buffer.from(pairingText(code, key)), privateKey).toString('base64') }) };
 }
 
-const refusal = (status: number, message: string) => expect.objectContaining({ status, body: expect.objectContaining({ message }) });
+const refusal = (status: number, message: unknown) => expect.objectContaining({ status, body: expect.objectContaining({ message }) });
 const phones = () => db.prepare('SELECT id, owner_id, public_key, paired_at, highest_number FROM phones').all().map(row => ({ ...row }));
 const codes = () => db.prepare('SELECT count(*) AS count FROM pairing_codes').get()?.count;
 
@@ -42,6 +44,7 @@ describe('pairing', () => {
     const stored = db.prepare('SELECT code_hash FROM pairing_codes').all().map(row => String(row.code_hash));
     expect(stored).toHaveLength(2);
     expect(stored).not.toContain(first);
+    expect(stored).not.toContain(second);
   });
 
   it('pairs only the first phone that uses a code', () => {
@@ -78,7 +81,7 @@ describe('pairing', () => {
   it('refuses a key it cannot use and a signature by another key, and leaves the code for the real phone', () => {
     const code = newPairingCode(db, 'o1', NOW);
     const phone = newPhone();
-    expect(() => pairPhone(db, { ...phone.request(code), publicKey: 'AAAA' }, NOW)).toThrow(refusal(400, 'Public key is not a P-256 key'));
+    expect(() => pairPhone(db, { ...phone.request(code), publicKey: 'AAAA' }, NOW)).toThrow(refusal(400, expect.stringMatching(/^Public key is not a P-256 key: Error: \S/)));
     expect(() => pairPhone(db, { ...phone.request(code), signature: newPhone().request(code).signature }, NOW)).toThrow(refusal(401, 'Signature does not match'));
     expect(() => pairPhone(db, phone.request(code), NOW)).not.toThrow();
   });
