@@ -1,0 +1,38 @@
+import * as fc from 'fast-check';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { dataDir, isSetupKey } from './settings';
+
+afterEach(() => vi.unstubAllEnvs());
+
+const KEY = 'k'.repeat(32);
+
+describe('isSetupKey', () => {
+  it('accepts only the exact key', () => {
+    vi.stubEnv('SETUP_KEY', KEY);
+    expect(isSetupKey(KEY)).toBe(true);
+    fc.assert(fc.property(fc.string(), given => isSetupKey(given) === (given === KEY)));
+    expect(isSetupKey(KEY + 'k')).toBe(false);
+  });
+
+  it.each([undefined, null, 5, {}])('refuses %s, which is not text', given => {
+    vi.stubEnv('SETUP_KEY', KEY);
+    expect(isSetupKey(given)).toBe(false);
+  });
+
+  it.each([undefined, '', 'k'.repeat(31)])('fails when SETUP_KEY is %s', value => {
+    vi.stubEnv('SETUP_KEY', value);
+    expect(() => isSetupKey(value)).toThrow('SETUP_KEY');
+  });
+});
+
+describe('dataDir', () => {
+  it('gives the configured folder', () => {
+    vi.stubEnv('DATA_DIR', '/data');
+    expect(dataDir()).toBe('/data');
+  });
+
+  it.each([undefined, ''])('fails when DATA_DIR is %s', value => {
+    vi.stubEnv('DATA_DIR', value);
+    expect(() => dataDir()).toThrow('DATA_DIR');
+  });
+});
