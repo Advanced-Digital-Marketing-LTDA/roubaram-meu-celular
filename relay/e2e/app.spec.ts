@@ -67,11 +67,15 @@ test.describe('browser problem checks', () => {
 
   test('an aborted fetch from the page fails the test', async ({ page }) => {
     await page.goto('/', { waitUntil: 'networkidle' });
-    await page.evaluate(async () => {
+    const outcome = await page.evaluate(async () => {
       const controller = new AbortController();
       const request = fetch('/healthz', { signal: controller.signal });
       controller.abort();
-      await request.catch(() => undefined);
+      return request.then(
+        () => 'answered',
+        (error: unknown) => (error instanceof DOMException ? error.name : 'other error')
+      );
     });
+    expect(outcome).toBe('AbortError');
   });
 });
