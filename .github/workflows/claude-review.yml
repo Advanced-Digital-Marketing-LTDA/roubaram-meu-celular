@@ -16,6 +16,6 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    # Langlo main, merge of PR 42
-    uses: Advanced-Digital-Marketing-LTDA/Langlo/.github/workflows/reusable-claude-review.yml@9a946fb019ef1108cd461c1682cd4515a0244683
+    # Langlo main, the commit that raises the review to 60 turns
+    uses: Advanced-Digital-Marketing-LTDA/Langlo/.github/workflows/reusable-claude-review.yml@945ef44c3b253f52bb02396e458f5af4269f20b3
     secrets: inherit

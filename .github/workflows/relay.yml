@@ -80,8 +80,19 @@ jobs:
       - run: npm install --global npm@11.9.0 --ignore-scripts
       - run: npm ci --ignore-scripts
       - run: npx --no-install svelte-kit sync
+      - name: Take the mutation gate from the base branch
+        env:
+          BASE: origin/${{ github.base_ref }}
+          GATE: ${{ runner.temp }}/gate
+        run: |
+          mkdir -p "$GATE/scripts"
+          for file in scripts/mutate-changed.mjs scripts/changed-files.mjs stryker.config.mjs stryker.changed.config.mjs; do
+            git show "$BASE:relay/$file" > "$GATE/$file"
+          done
       - name: Mutation test changed files (every mutant must be killed)
-        run: node scripts/mutate-changed.mjs origin/${{ github.base_ref }}
+        env:
+          BASE: origin/${{ github.base_ref }}
+        run: node "$RUNNER_TEMP/gate/scripts/mutate-changed.mjs" "$BASE"
 
   audit:
     runs-on: ubuntu-24.04

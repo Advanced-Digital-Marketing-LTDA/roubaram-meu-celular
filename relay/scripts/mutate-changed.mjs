@@ -7,8 +7,10 @@ import { fileURLToPath } from 'node:url';
 import { unmutated } from '../stryker.config.mjs';
 import { mutationTargets } from './changed-files.mjs';
 
-// Paths and Stryker are relative to the relay folder, wherever the script is started from.
-const relay = dirname(dirname(fileURLToPath(import.meta.url)));
+// The gate (this script and its Stryker configs) can sit apart from the code it tests: CI runs the base branch's copy, so a
+// pull request cannot weaken the gate that checks it. The code under test is the relay folder the script is started in.
+const gate = dirname(dirname(fileURLToPath(import.meta.url)));
+const relay = process.cwd();
 const base = process.argv[2];
 if (!base) throw new Error('Pass the base commit or branch to compare against, for example origin/main');
 // A base that starts with a dash would reach git as an option, so only plain ref names are taken.
@@ -17,7 +19,8 @@ if (!/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(base)) throw new Error(`Not a branch o
 const git = '/usr/bin/git';
 if (!existsSync(git)) throw new Error(`git was not found at ${git}`);
 const stryker = join(relay, 'node_modules', '@stryker-mutator', 'core', 'bin', 'stryker.js');
-if (!existsSync(stryker)) throw new Error(`Stryker was not found at ${stryker}; run npm ci first`);
+if (!existsSync(stryker)) throw new Error(`Stryker was not found at ${stryker}; run this from the relay folder after npm ci`);
+const config = join(gate, 'stryker.changed.config.mjs');
 const diff = spawnSync(git, ['diff', '--name-only', '--diff-filter=AMR', '--relative', `${base}...HEAD`, '--', 'src', 'scripts'], { cwd: relay, encoding: 'utf8' });
 if (diff.error) throw diff.error;
 if (diff.status !== 0) throw new Error(`git diff ${base}...HEAD failed with status ${diff.status}: ${diff.stderr}`);
@@ -33,7 +36,7 @@ if (files.length === 0) {
   process.exit(0);
 }
 console.log(`Mutating ${files.length} changed file(s):\n${files.join('\n')}`);
-const run = spawnSync(process.execPath, [stryker, 'run', 'stryker.changed.config.mjs', '--mutate', files.join(',')], { cwd: relay, stdio: 'inherit' });
+const run = spawnSync(process.execPath, [stryker, 'run', config, '--mutate', files.join(',')], { cwd: relay, stdio: 'inherit' });
 if (run.error) throw run.error;
 if (run.signal) throw new Error(`Stryker was stopped by ${run.signal}`);
 process.exit(run.status);

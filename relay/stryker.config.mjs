@@ -5,7 +5,7 @@ export const unmutated = ['src/**/*.test.ts', 'src/**/*.d.ts', 'scripts/**/*.tes
 export default {
   testRunner: 'vitest',
   plugins: ['@stryker-mutator/vitest-runner'],
-  ignoreStatic: true,
+  ignoreStatic: false,
   vitest: { configFile: 'vite.config.js' },
   mutate: ['src/**/*.ts', 'src/**/*.js', 'scripts/**/*.mjs', ...unmutated.map(pattern => `!${pattern}`)],
   reporters: ['clear-text', 'progress', 'html'],
