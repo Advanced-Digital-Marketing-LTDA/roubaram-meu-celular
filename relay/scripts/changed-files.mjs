@@ -3,7 +3,7 @@ import { matchesGlob } from 'node:path';
 /** Changed files the E2E suite covers instead of Stryker: the page shell and Svelte components. */
 export const e2eCovered = ['src/app.html', 'src/**/*.svelte'];
 
-const isSource = file => /\.(ts|js|mjs)$/.test(file) && !/\.d\.ts$/.test(file) && !/\.test\.(ts|mjs)$/.test(file);
+const isSource = file => /\.(ts|js|mjs)$/.test(file) && !file.endsWith('.d.ts') && !/\.test\.(ts|mjs)$/.test(file);
 
 /** The files a test sits beside: `name.test.ts` covers `name.ts`, and a route's `server.test.ts` covers `+server.ts`. */
 function sourcesOf(test) {
@@ -24,7 +24,7 @@ export function mutationTargets(changed, exists) {
     if (isSource(file)) {
       mutate.add(file);
     } else if (/\.test\.(ts|mjs)$/.test(file)) {
-      const source = sourcesOf(file).find(exists);
+      const source = sourcesOf(file).find(candidate => exists(candidate));
       if (source === undefined) uncovered.push(file);
       else mutate.add(source);
     } else if (!file.endsWith('.d.ts') && !e2eCovered.some(pattern => matchesGlob(file, pattern))) {

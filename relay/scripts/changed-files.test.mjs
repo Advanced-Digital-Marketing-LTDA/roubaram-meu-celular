@@ -5,6 +5,11 @@ import { mutationTargets } from './changed-files.mjs';
 const existing = files => file => files.includes(file);
 
 describe('mutationTargets', () => {
+  it('asks exists about the path alone', () => {
+    const exists = (...args) => args.length === 1 && args[0] === 'src/a.ts';
+    expect(mutationTargets(['src/a.test.ts'], exists)).toEqual({ mutate: ['src/a.ts'], uncovered: [] });
+  });
+
   it('mutates a changed TypeScript or JavaScript source file', () => {
     expect(mutationTargets(['src/lib/server/log.ts', 'src/lib/a.js', 'scripts/changed-files.mjs'], existing([]))).toEqual({
       mutate: ['src/lib/server/log.ts', 'src/lib/a.js', 'scripts/changed-files.mjs'],
