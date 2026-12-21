@@ -11,4 +11,4 @@ Changes from OwnDroid, starting Dec 21, 2026, by Advanced Digital Marketing LTDA
 - `ApiReceiver` now needs a signature permission, so only apps signed with this app's key can call it.
 - The dialer secret code receiver (`*#*#240113#*#*`) and the "hide app" menu that relied on it removed.
 - The Shizuku provider declares separate read and write permissions; cleartext traffic switched off.
-- Gradle dependency locking turned on, with lock files.
+- Gradle dependency locking turned on, with lock files, and SHA-256 dependency verification in `gradle/verification-metadata.xml`.

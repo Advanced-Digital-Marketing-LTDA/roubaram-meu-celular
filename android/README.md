@@ -12,10 +12,11 @@ Use JDK 21 and the Android SDK with platform 37.0 and build tools 37.0.0. Point 
 ./gradlew :app:assembleDebug
 ```
 
-Dependencies are locked in the `gradle.lockfile` files. After changing a dependency, rewrite them:
+Dependencies are locked in the `gradle.lockfile` files and checked against the SHA-256 sums in `gradle/verification-metadata.xml`. After changing a dependency, rewrite both from an empty Gradle home, so every file a fresh CI run downloads is listed:
 
 ```sh
 ./gradlew --no-configuration-cache buildEnvironment :app:dependencies :core:dependencies --write-locks
+GRADLE_USER_HOME=$(mktemp -d) ./gradlew --no-configuration-cache --write-verification-metadata sha256 buildEnvironment :app:dependencies :core:dependencies :core:test :core:pitest :app:assembleDebug
 ```
 
 Builds are signed with OwnDroid's `app/testkey.jks` unless `StoreFile`, `StorePassword`, `KeyPassword` and `KeyAlias` are passed as Gradle properties.
