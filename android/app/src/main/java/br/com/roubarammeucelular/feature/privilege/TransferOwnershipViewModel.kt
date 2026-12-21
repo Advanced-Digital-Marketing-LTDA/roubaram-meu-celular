@@ -1,0 +1,53 @@
+package br.com.roubarammeucelular.feature.privilege
+
+import android.app.admin.DeviceAdminInfo
+import android.app.admin.DeviceAdminReceiver
+import android.content.ComponentName
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import androidx.annotation.RequiresApi
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import br.com.roubarammeucelular.MyApplication
+import br.com.roubarammeucelular.PrivilegeHelper
+import br.com.roubarammeucelular.utils.PrivilegeStatus
+import br.com.roubarammeucelular.utils.getAppInfo
+import br.com.roubarammeucelular.utils.getPrivilegeStatus
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+
+class TransferOwnershipViewModel(
+    val application: MyApplication, val ph: PrivilegeHelper,
+    val ps: MutableStateFlow<PrivilegeStatus>
+) : ViewModel() {
+    val deviceAdminReceivers = MutableStateFlow(emptyList<DeviceAdmin>())
+
+    fun getDeviceAdminReceivers() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val pm = application.packageManager
+            deviceAdminReceivers.value = pm.queryBroadcastReceivers(
+                Intent(DeviceAdminReceiver.ACTION_DEVICE_ADMIN_ENABLED),
+                PackageManager.GET_META_DATA
+            ).mapNotNull {
+                try {
+                    DeviceAdminInfo(application, it)
+                } catch (_: Exception) {
+                    null
+                }
+            }.filter {
+                it.isVisible && it.packageName != "br.com.roubarammeucelular" &&
+                        it.activityInfo.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM == 0
+            }.map {
+                DeviceAdmin(getAppInfo(pm, it.packageName), it.component)
+            }
+        }
+    }
+
+    @RequiresApi(28)
+    fun transferOwnership(component: ComponentName) = ph.safeDpmCall {
+        dpm.transferOwnership(dar, component, null)
+        ps.value = getPrivilegeStatus(dpm, dar, false)
+    }
+}
