@@ -8,3 +8,7 @@ Changes from OwnDroid, starting Dec 21, 2026, by Advanced Digital Marketing LTDA
 - OwnDroid's GitHub workflows, issue templates, store listing (`fastlane`) and readmes removed.
 - `core` module added, with the error report used to log uncaught errors, and its unit, property and PIT mutation tests.
 - `CrashLogger` added to the app, and app unit tests no longer switched off.
+- `ApiReceiver` now needs a signature permission, so only apps signed with this app's key can call it.
+- The dialer secret code receiver (`*#*#240113#*#*`) and the "hide app" menu that relied on it removed.
+- The Shizuku provider declares separate read and write permissions; cleartext traffic switched off.
+- Gradle dependency locking turned on, with lock files.

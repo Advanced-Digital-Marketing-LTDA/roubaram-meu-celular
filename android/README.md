@@ -12,6 +12,12 @@ Use JDK 21 and the Android SDK with platform 37.0 and build tools 37.0.0. Point 
 ./gradlew :app:assembleDebug
 ```
 
+Dependencies are locked in the `gradle.lockfile` files. After changing a dependency, rewrite them:
+
+```sh
+./gradlew --no-configuration-cache buildEnvironment :app:dependencies :core:dependencies --write-locks
+```
+
 Builds are signed with OwnDroid's `app/testkey.jks` unless `StoreFile`, `StorePassword`, `KeyPassword` and `KeyAlias` are passed as Gradle properties.
 
 ## Tests

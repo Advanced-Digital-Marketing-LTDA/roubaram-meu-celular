@@ -107,11 +107,6 @@ fun SettingsScreen(
             if (it != null) vm.exportLogs(it)
         }
     var dropdown by remember { mutableStateOf(false) }
-    val appHidden by vm.hiddenState.collectAsState()
-    var secretCodeDialog by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        vm.getAppHidden()
-    }
     MyScaffold(
         R.string.settings, onNavigateUp, 0.dp,
         {
@@ -132,28 +127,6 @@ fun SettingsScreen(
                         },
                         leadingIcon = {
                             Icon(painterResource(R.drawable.description_fill0), null)
-                        }
-                    )
-                    DropdownMenuItem(
-                        {
-                            Text(stringResource(if (appHidden) R.string.unhide else R.string.hide))
-                        },
-                        {
-                            dropdown = false
-                            if (appHidden) {
-                                vm.unhideApp()
-                            } else {
-                                secretCodeDialog = true
-                            }
-                        },
-                        leadingIcon = {
-                            Icon(
-                                painterResource(
-                                    if (appHidden) R.drawable.visibility_fill0
-                                    else R.drawable.visibility_off_fill0
-                                ),
-                                null
-                            )
                         }
                     )
                     DropdownMenuItem(
@@ -195,16 +168,6 @@ fun SettingsScreen(
         }
         Spacer(Modifier.height(BottomPadding))
     }
-    if (secretCodeDialog) AlertDialog(
-        text = { Text(stringResource(R.string.info_secret_code)) },
-        onDismissRequest = { secretCodeDialog = false },
-        confirmButton = {
-            ConfirmTextButton(onClick = vm::hideApp)
-        },
-        dismissButton = {
-            CancelTextButton { secretCodeDialog = false }
-        }
-    )
 }
 
 @Composable

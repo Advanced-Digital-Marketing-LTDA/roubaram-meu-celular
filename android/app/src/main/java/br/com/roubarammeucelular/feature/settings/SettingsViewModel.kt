@@ -152,38 +152,6 @@ class SettingsViewModel(
         }
     }
 
-    val hiddenState = MutableStateFlow(false)
-
-    val aliasActivityComponent = ComponentName(
-        application.packageName, "br.com.roubarammeucelular.AliasActivity"
-    )
-
-    fun getAppHidden() {
-        hiddenState.value = application.packageManager.getComponentEnabledSetting(
-            aliasActivityComponent
-        ) != PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-    }
-
-    fun hideApp() {
-        application.packageManager.setComponentEnabledSetting(
-            aliasActivityComponent,
-            PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-            PackageManager.DONT_KILL_APP
-        )
-        hiddenState.value = true
-        toastChannel.sendStatus(true)
-    }
-
-    fun unhideApp() {
-        application.packageManager.setComponentEnabledSetting(
-            aliasActivityComponent,
-            PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-            PackageManager.DONT_KILL_APP
-        )
-        hiddenState.value = false
-        toastChannel.sendStatus(true)
-    }
-
     // --- Settings sync (QR transfer) ---
 
     val syncQrBitmap = MutableStateFlow<android.graphics.Bitmap?>(null)
