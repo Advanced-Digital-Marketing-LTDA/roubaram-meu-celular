@@ -1,6 +1,6 @@
 # Repository guidance
 
-One repo for the relay and the Android app. `relay` holds the SvelteKit relay (adapter-node, deployed by Coolify from `/relay`). The Android app goes in an `android` folder started from OwnDroid (GPL-3.0); keep OwnDroid's license notice in that folder.
+One repo for the relay and the Android app. `relay` holds the SvelteKit relay (adapter-node, deployed by Coolify from `/relay`). `android` holds the Android app, started from OwnDroid (GPL-3.0); keep OwnDroid's `LICENSE.md` and `NOTICE.md` in that folder and add each change from OwnDroid to `NOTICE.md`.
 
 - Tests: only functionality, property and mutation tests. No content tests.
 - No fallbacks. Log every error.
@@ -16,4 +16,12 @@ npm run check
 npm test
 npm run test:mutation
 SOURCE_COMMIT=local npm run build
+```
+
+Before committing android changes, from `android/`:
+
+```sh
+./gradlew :core:test
+./gradlew :core:pitest
+./gradlew :app:assembleDebug
 ```
