@@ -18,7 +18,9 @@ const SCHEMA = `
     phone TEXT NOT NULL,
     whatsapp TEXT,
     email TEXT NOT NULL,
-    updated_at INTEGER NOT NULL
+    updated_at INTEGER NOT NULL,
+    phone_id TEXT REFERENCES phones (id),
+    request_number INTEGER
   ) STRICT;
   CREATE TABLE pairing_codes (
     code_hash TEXT PRIMARY KEY,
@@ -48,7 +50,8 @@ export function inTransaction<T>(db: DatabaseSync, work: () => T): T {
     db.exec('COMMIT');
     return result;
   } catch (error) {
-    db.exec('ROLLBACK');
+    // On some errors, such as a full disk, SQLite has undone the transaction itself, and a second rollback would hide the error.
+    if (db.isTransaction) db.exec('ROLLBACK');
     throw error;
   }
 }

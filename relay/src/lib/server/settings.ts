@@ -16,3 +16,10 @@ export function dataDir(): string {
   if (!dir) throw new Error('DATA_DIR must name the folder for the database');
   return dir;
 }
+
+/** The relay's public address, which goes into QR codes. The request's own Host header is never trusted for this. */
+export function origin(): string {
+  const address = process.env.ORIGIN;
+  if (!address) throw new Error('ORIGIN must be the public address of the relay');
+  return new URL(address).origin;
+}

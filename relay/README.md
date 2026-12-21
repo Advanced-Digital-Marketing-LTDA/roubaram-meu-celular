@@ -38,7 +38,7 @@ POST /api/v1/pair
 {"code": "...", "publicKey": "<base64 SPKI DER>", "signature": "<base64 DER>"}
 ```
 
-The signature covers `RMC1-PAIR`, the code and the public key, joined by line feeds. The answer is `201 {"phoneId": "..."}`.
+The signature covers `RMC1-PAIR`, the code and the public key, joined by line feeds. The answer is `201 {"phoneId": "..."}`. A phone that never gets the answer makes a new key and scans a new QR code.
 
 ## Signed requests
 
@@ -61,12 +61,14 @@ Request numbers are whole numbers from 1 that the phone never uses twice. They m
 | --- | --- |
 | `400` | The request number, JSON or data is not valid |
 | `401` | Not signed, phone not paired, or the signature does not match |
-| `403` | The pairing code was used, replaced or has expired |
-| `409` | The request number was repeated or is too old, or the phone is paired already |
+| `403` | The pairing code was used, replaced or has expired. As plain text: the content type was missing or wrong; SvelteKit answers that itself, before the relay's error logging |
+| `409` | The request was carried out before, is too old or was replaced by a newer one; or the phone is paired already. Sending it again gives the same answer |
 
 `PUT /api/v1/contact` replaces the owner's trusted contact: `{"name", "phone", "whatsapp", "email"}`. Phone numbers need `+` and the country code; `whatsapp` is `null` when it is the phone number. The answer is the contact as stored.
 
-New signed routes call `readSigned` from `#lib/server/requests.js` first.
+A contact update older than the last one from the same phone is refused, so a delayed request cannot bring back an old contact.
+
+New signed routes do their work inside `carryOut` from `#lib/server/requests.js`. It keeps the request number and the work's changes together: after a `500` the phone can send the same request again.
 
 ## Database
 

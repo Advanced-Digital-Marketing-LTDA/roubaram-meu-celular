@@ -9,28 +9,27 @@ const WINDOW = 1000;
 export interface SignedRequest {
   phoneId: string;
   ownerId: string;
+  number: number;
   body: Uint8Array;
 }
 
 /**
- * Uses up a phone's request number, so the same request cannot be sent again. The phone's clock takes no part, because a
- * thief can change it.
+ * Uses up a phone's request number, so the same request cannot be carried out twice. The phone's clock takes no part,
+ * because a thief can change it. Call it inside a transaction.
  */
 export function takeNumber(db: DatabaseSync, phoneId: string, number: number): 'taken' | 'repeated' | 'too old' {
-  return inTransaction(db, () => {
-    const { highest } = db.prepare('SELECT highest_number AS highest FROM phones WHERE id = ?').get(phoneId) as { highest: number };
-    if (number <= highest - WINDOW) return 'too old';
-    const added = db.prepare('INSERT INTO request_numbers (phone_id, number) VALUES (?, ?) ON CONFLICT DO NOTHING').run(phoneId, number);
-    if (added.changes === 0) return 'repeated';
-    const newest = Math.max(highest, number);
-    db.prepare('UPDATE phones SET highest_number = ? WHERE id = ?').run(newest, phoneId);
-    db.prepare('DELETE FROM request_numbers WHERE phone_id = ? AND number <= ?').run(phoneId, newest - WINDOW);
-    return 'taken';
-  });
+  const { highest } = db.prepare('SELECT highest_number AS highest FROM phones WHERE id = ?').get(phoneId) as { highest: number };
+  if (number <= highest - WINDOW) return 'too old';
+  const added = db.prepare('INSERT INTO request_numbers (phone_id, number) VALUES (?, ?) ON CONFLICT DO NOTHING').run(phoneId, number);
+  if (added.changes === 0) return 'repeated';
+  const newest = Math.max(highest, number);
+  db.prepare('UPDATE phones SET highest_number = ? WHERE id = ?').run(newest, phoneId);
+  db.prepare('DELETE FROM request_numbers WHERE phone_id = ? AND number <= ?').run(phoneId, newest - WINDOW);
+  return 'taken';
 }
 
-/** Gives the phone, owner and body of a request signed by a paired phone, and refuses any other request. */
-export async function readSigned(db: DatabaseSync, request: Request): Promise<SignedRequest> {
+/** Checks that a paired phone signed the request, and refuses any other request. */
+async function readSigned(db: DatabaseSync, request: Request): Promise<SignedRequest> {
   const phoneId = request.headers.get('x-rmc-phone');
   const number = request.headers.get('x-rmc-number');
   const signature = request.headers.get('x-rmc-signature');
@@ -47,9 +46,20 @@ export async function readSigned(db: DatabaseSync, request: Request): Promise<Si
   if (!isSignedBy(key, requestText({ method: request.method, path: pathname + search, phoneId, number, body }), signature)) {
     return refuse(401, 'Signature does not match');
   }
-  const outcome = takeNumber(db, phoneId, Number(number));
-  if (outcome !== 'taken') return refuse(409, `Request number was ${outcome}`);
-  return { phoneId, ownerId: phone.owner_id, body };
+  return { phoneId, ownerId: phone.owner_id, number: Number(number), body };
+}
+
+/**
+ * Carries out a signed request once. The request number and the work's changes are kept together, or neither is: a request
+ * whose work failed can be sent again, and one refused as repeated was carried out before.
+ */
+export async function carryOut<T>(db: DatabaseSync, request: Request, work: (signed: SignedRequest) => T): Promise<T> {
+  const signed = await readSigned(db, request);
+  return inTransaction(db, () => {
+    const outcome = takeNumber(db, signed.phoneId, signed.number);
+    if (outcome !== 'taken') return refuse(409, `Request number was ${outcome}`);
+    return work(signed);
+  });
 }
 
 export function readJson(body: Uint8Array): unknown {

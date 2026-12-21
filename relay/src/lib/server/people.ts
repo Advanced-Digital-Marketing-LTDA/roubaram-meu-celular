@@ -11,8 +11,8 @@ export interface Person {
 
 export type PersonField = keyof Person;
 
-/** 1 to 100 characters, none of them a control or invisible one, because names go into SMS and email. */
-const NAME = /^\P{C}{1,100}$/u;
+/** 1 to 100 characters, none of them a control character, line break or invisible one, because names go into SMS and email. */
+const NAME = /^[^\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]{1,100}$/u;
 const PHONE = /^\+[1-9]\d{7,14}$/;
 const EMAIL = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/;
 const MAX_EMAIL_LENGTH = 254;
@@ -43,12 +43,25 @@ export function parsePerson(input: unknown): { person: Person } | { invalid: Per
   return { person: { name, phone, whatsapp: whatsapp === phone ? null : whatsapp, email } as Person };
 }
 
-export function saveContact(db: DatabaseSync, ownerId: string, contact: Person, now: number): void {
-  db.prepare(
-    `INSERT INTO contacts (owner_id, name, phone, whatsapp, email, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+/** The signed request a change came in. */
+export interface PhoneSource {
+  phoneId: string;
+  number: number;
+}
+
+/**
+ * Replaces an owner's trusted contact and gives true, or gives false and keeps it when the same phone has already sent a
+ * newer one. Changes from the relay page have no phone source and always apply.
+ */
+export function saveContact(db: DatabaseSync, ownerId: string, contact: Person, now: number, source: PhoneSource | null): boolean {
+  const saved = db.prepare(
+    `INSERT INTO contacts (owner_id, name, phone, whatsapp, email, updated_at, phone_id, request_number) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (owner_id) DO UPDATE SET
-       name = excluded.name, phone = excluded.phone, whatsapp = excluded.whatsapp, email = excluded.email, updated_at = excluded.updated_at`
-  ).run(ownerId, contact.name, contact.phone, contact.whatsapp, contact.email, now);
+       name = excluded.name, phone = excluded.phone, whatsapp = excluded.whatsapp, email = excluded.email,
+       updated_at = excluded.updated_at, phone_id = excluded.phone_id, request_number = excluded.request_number
+     WHERE excluded.phone_id IS NULL OR contacts.phone_id IS NOT excluded.phone_id OR contacts.request_number < excluded.request_number`
+  ).run(ownerId, contact.name, contact.phone, contact.whatsapp, contact.email, now, source && source.phoneId, source && source.number);
+  return saved.changes === 1;
 }
 
 /** Stores an owner with their trusted contact, or updates the owner who has the same phone number. Gives the owner's id. */
@@ -58,6 +71,6 @@ export function saveOwner(db: DatabaseSync, owner: Person, contact: Person, now:
      ON CONFLICT (phone) DO UPDATE SET name = excluded.name, whatsapp = excluded.whatsapp, email = excluded.email
      RETURNING id`
   ).get(crypto.randomUUID(), owner.name, owner.phone, owner.whatsapp, owner.email, now) as { id: string };
-  saveContact(db, saved.id, contact, now);
+  saveContact(db, saved.id, contact, now, null);
   return saved.id;
 }

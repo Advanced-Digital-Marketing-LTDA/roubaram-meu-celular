@@ -3,7 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import * as fc from 'fast-check';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { prepareSchema } from './database';
-import { readJson, readSigned, takeNumber } from './requests';
+import { carryOut, readJson, takeNumber, type SignedRequest } from './requests';
 import { requestText } from './signatures';
 
 const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
@@ -30,6 +30,8 @@ function signedRequest(number: string, { phoneId = 'p1', sent = '{"a":1}', url =
   headers.delete(drop || 'none');
   return new Request(url, { method, headers, body: sent });
 }
+
+const readSigned = (from: DatabaseSync, request: Request) => carryOut(from, request, signed => signed);
 
 const refusal = (status: number, message: string) => expect.objectContaining({ status, body: expect.objectContaining({ message }) });
 
@@ -65,10 +67,10 @@ describe('takeNumber', () => {
   });
 });
 
-describe('readSigned', () => {
+describe('carryOut', () => {
   it('gives the phone, its owner and the body of a signed request', async () => {
     const signed = await readSigned(db, signedRequest('1'));
-    expect({ ...signed, body: Buffer.from(signed.body).toString() }).toEqual({ phoneId: 'p1', ownerId: 'o1', body: '{"a":1}' });
+    expect({ ...signed, body: Buffer.from(signed.body).toString() }).toEqual({ phoneId: 'p1', ownerId: 'o1', number: 1, body: '{"a":1}' });
   });
 
   it.each(['x-rmc-phone', 'x-rmc-number', 'x-rmc-signature'])('refuses a request without %s', async drop => {
@@ -111,6 +113,26 @@ describe('readSigned', () => {
   it('refuses a request far behind the newest one', async () => {
     await readSigned(db, signedRequest('2000'));
     await expect(readSigned(db, signedRequest('1000'))).rejects.toEqual(refusal(409, 'Request number was too old'));
+  });
+});
+
+describe('carryOut, with work that changes records', () => {
+  const rename = (signed: SignedRequest) => db.prepare('UPDATE owners SET name = ? WHERE id = ?').run('New', signed.ownerId);
+  const ownerName = () => db.prepare("SELECT name FROM owners WHERE id = 'o1'").get()?.name;
+
+  it('does not start the work of a refused request', async () => {
+    await expect(carryOut(db, signedRequest('1', { phoneId: 'p2' }), rename)).rejects.toEqual(refusal(401, 'Signature does not match'));
+    await readSigned(db, signedRequest('2'));
+    await expect(carryOut(db, signedRequest('2'), rename)).rejects.toEqual(refusal(409, 'Request number was repeated'));
+    expect(ownerName()).toBe('A');
+  });
+
+  it('keeps neither the change nor the number when the work fails, so the phone can send it again', async () => {
+    const problem = new Error('disk is full');
+    await expect(carryOut(db, signedRequest('1'), signed => { rename(signed); throw problem; })).rejects.toBe(problem);
+    expect(ownerName()).toBe('A');
+    await carryOut(db, signedRequest('1'), rename);
+    expect(ownerName()).toBe('New');
   });
 });
 

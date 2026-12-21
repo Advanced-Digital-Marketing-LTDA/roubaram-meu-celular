@@ -29,7 +29,7 @@ describe('parsePerson', () => {
   });
 
   it.each([
-    ['name', ''], ['name', '   '], ['name', 'a'.repeat(101)], ['name', 'Ana\nSouza'], ['name', 'Ana\u200bSouza'], ['name', '\u202eanA'], ['name', 5],
+    ['name', ''], ['name', '   '], ['name', 'a'.repeat(101)], ['name', 'Ana\nSouza'], ['name', 'Ana\u200bSouza'], ['name', '\u202eanA'], ['name', 'Ana\u2028Souza'], ['name', 'Ana\u2029Souza'], ['name', '\u3164'], ['name', 5],
     ['phone', '11987654321'], ['phone', '+0511987654'], ['phone', '+1234567'], ['phone', '+1234567890123456'], ['phone', 'x+5511987654321'], ['phone', '+5511987654321x'], ['phone', 5511987654321],
     ['whatsapp', '11987654321'], ['whatsapp', 5],
     ['email', 'ana'], ['email', 'ana@example'], ['email', '@example.com'], ['email', 'ana@example.'], ['email', 'a b@example.com'], ['email', 'a,b@example.com'], ['email', 'ana@example.com,b@example.com'], ['email', `${'a'.repeat(243)}@example.com`], ['email', 5]
@@ -60,7 +60,7 @@ describe('saving people', () => {
     const id = saveOwner(db, owner, contact, 1000);
     expect(id).toMatch(/^[0-9a-f-]{36}$/);
     expect(rows(db, 'owners')).toEqual([{ id, ...owner, created_at: 1000 }]);
-    expect(rows(db, 'contacts')).toEqual([{ owner_id: id, ...contact, updated_at: 1000 }]);
+    expect(rows(db, 'contacts')).toEqual([{ owner_id: id, ...contact, updated_at: 1000, phone_id: null, request_number: null }]);
   });
 
   it('updates the owner who has the same phone number, and the contact', () => {
@@ -70,7 +70,7 @@ describe('saving people', () => {
     const next = { ...contact, name: 'Outro' };
     expect(saveOwner(db, changed, next, 2000)).toBe(id);
     expect(rows(db, 'owners')).toEqual([{ id, ...changed, created_at: 1000 }]);
-    expect(rows(db, 'contacts')).toEqual([{ owner_id: id, ...next, updated_at: 2000 }]);
+    expect(rows(db, 'contacts')).toEqual([{ owner_id: id, ...next, updated_at: 2000, phone_id: null, request_number: null }]);
   });
 
   it('keeps owners with different phone numbers apart', () => {
@@ -86,7 +86,45 @@ describe('saving people', () => {
     const first = saveOwner(db, owner, contact, 1000);
     const second = saveOwner(db, { ...owner, phone: '+5511900000008' }, contact, 1000);
     const next = { name: 'Bia', phone: '+5511900000007', whatsapp: '+5511900000006', email: 'bia@example.com' };
-    saveContact(db, second, next, 3000);
-    expect(rows(db, 'contacts')).toEqual(expect.arrayContaining([{ owner_id: first, ...contact, updated_at: 1000 }, { owner_id: second, ...next, updated_at: 3000 }]));
+    saveContact(db, second, next, 3000, null);
+    expect(rows(db, 'contacts')).toEqual(expect.arrayContaining([{ owner_id: first, ...contact, updated_at: 1000, phone_id: null, request_number: null }, { owner_id: second, ...next, updated_at: 3000, phone_id: null, request_number: null }]));
+  });
+
+  describe('from phones', () => {
+    const from = (phoneId: string, number: number) => ({ phoneId, number });
+    const setUp = () => {
+      const db = memoryDatabase();
+      const id = saveOwner(db, owner, contact, 1000);
+      for (const phone of ['p1', 'p2']) db.prepare('INSERT INTO phones (id, owner_id, public_key, paired_at) VALUES (?, ?, ?, 1)').run(phone, id, phone);
+      const save = (name: string, source: { phoneId: string; number: number } | null) => saveContact(db, id, { ...contact, name }, 2000, source);
+      return { db, id, save, name: () => rows(db, 'contacts')[0].name };
+    };
+
+    it('refuses an update older than the one the same phone sent last, and keeps the newer contact', () => {
+      const { save, name } = setUp();
+      expect(save('Novo', from('p1', 6))).toBe(true);
+      expect(save('Velho', from('p1', 5))).toBe(false);
+      expect(name()).toBe('Novo');
+      expect(save('Outro', from('p1', 7))).toBe(true);
+      expect(save('Velho', from('p1', 6))).toBe(false);
+      expect(name()).toBe('Outro');
+    });
+
+    it('takes updates from another phone or the relay page in the order they arrive', () => {
+      const { save, name } = setUp();
+      save('Um', from('p1', 6));
+      expect(save('Dois', from('p2', 1))).toBe(true);
+      expect(save('Tres', from('p1', 2))).toBe(true);
+      expect(save('Quatro', null)).toBe(true);
+      expect(save('Cinco', from('p1', 1))).toBe(true);
+      expect(name()).toBe('Cinco');
+    });
+
+    it('lets the relay page replace the owner and contact after a phone did', () => {
+      const { db, id, save, name } = setUp();
+      save('Um', from('p1', 6));
+      expect(saveOwner(db, owner, contact, 3000)).toBe(id);
+      expect(name()).toBe(contact.name);
+    });
   });
 });

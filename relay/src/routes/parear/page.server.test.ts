@@ -19,6 +19,7 @@ let write: ReturnType<typeof vi.spyOn>;
 beforeAll(() => {
   vi.stubEnv('DATA_DIR', dir);
   vi.stubEnv('SETUP_KEY', KEY);
+  vi.stubEnv('ORIGIN', 'https://relay.example');
 });
 beforeEach(() => { write = vi.spyOn(process.stderr, 'write').mockReturnValue(true); });
 afterEach(() => vi.restoreAllMocks());
@@ -31,7 +32,7 @@ afterAll(() => {
 function submit(fields: Record<string, string | File>) {
   const body = new FormData();
   for (const [name, value] of Object.entries(fields)) body.set(name, value);
-  const url = new URL('https://relay.example/parear');
+  const url = new URL('https://host-header.example/parear');
   return actions.default({ request: new Request(url, { method: 'POST', body }), url } as Parameters<typeof actions.default>[0]);
 }
 const rows = (table: string) => database().prepare(`SELECT * FROM ${table}`).all().map(row => ({ ...row }));

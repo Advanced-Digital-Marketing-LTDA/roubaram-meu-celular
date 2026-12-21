@@ -4,7 +4,7 @@ import { newPairingCode } from '#lib/server/pairing.js';
 import { parsePerson, saveOwner } from '#lib/server/people.js';
 import { qrPath } from '#lib/server/qr.js';
 import { logRefusal } from '#lib/server/refusals.js';
-import { isSetupKey } from '#lib/server/settings.js';
+import { isSetupKey, origin } from '#lib/server/settings.js';
 
 const FIELDS = ['Name', 'Phone', 'Whatsapp', 'Email'] as const;
 type FormField = `${'owner' | 'contact'}${(typeof FIELDS)[number]}`;
@@ -42,7 +42,7 @@ export const actions = {
     const db = database();
     const now = Date.now();
     const code = inTransaction(db, () => newPairingCode(db, saveOwner(db, owner.person, contact.person, now), now));
-    const link = `${event.url.origin}/parear#${code}`;
+    const link = `${origin()}/parear#${code}`;
     return { link, qr: qrPath(link) };
   }
 };

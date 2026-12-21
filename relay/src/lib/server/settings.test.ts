@@ -1,6 +1,6 @@
 import * as fc from 'fast-check';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { dataDir, isSetupKey } from './settings';
+import { dataDir, isSetupKey, origin } from './settings';
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -34,5 +34,17 @@ describe('dataDir', () => {
   it.each([undefined, ''])('fails when DATA_DIR is %s', value => {
     vi.stubEnv('DATA_DIR', value);
     expect(() => dataDir()).toThrow('DATA_DIR');
+  });
+});
+
+describe('origin', () => {
+  it('gives the public address without a path', () => {
+    vi.stubEnv('ORIGIN', 'https://relay.example/');
+    expect(origin()).toBe('https://relay.example');
+  });
+
+  it.each([undefined, ''])('fails when ORIGIN is %s', value => {
+    vi.stubEnv('ORIGIN', value);
+    expect(() => origin()).toThrow('ORIGIN');
   });
 });

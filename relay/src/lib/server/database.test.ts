@@ -69,6 +69,15 @@ describe('inTransaction', () => {
   });
 });
 
+describe('inTransaction, when SQLite ends the transaction itself', () => {
+  it('passes on the error that ended it', () => {
+    const db = openDatabase(dir);
+    db.exec("CREATE TRIGGER stop BEFORE INSERT ON owners BEGIN SELECT RAISE(ROLLBACK, 'disk is full'); END");
+    expect(() => inTransaction(db, () => addOwner(db, 'one'))).toThrow('disk is full');
+    db.close();
+  });
+});
+
 describe('database', () => {
   it('opens DATA_DIR once and gives the same handle after that', () => {
     vi.stubEnv('DATA_DIR', dir);

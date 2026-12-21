@@ -65,8 +65,12 @@ test('a phone pairs once with the QR code and then only its own new signed reque
   const stored = await put(body, headers('2'));
   expect(stored.status()).toBe(200);
   expect(await stored.json()).toEqual(contact);
-  expect((await put(body, headers('1'))).status()).toBe(200);
-  expect((await put(body, headers('2'))).status()).toBe(409);
+  // Number 1 is older than the contact stored with number 2.
+  expect((await put(body, headers('1'))).status()).toBe(409);
+  const repeated = await put(body, headers('2'));
+  expect(repeated.status()).toBe(409);
+  // The id comes from the hook that logs the refusal.
+  expect((await repeated.json()).id).toMatch(/^[0-9a-f-]{36}$/);
   expect((await put(body.replace('Bia', 'Eva'), headers('3'))).status()).toBe(401);
   expect((await put(body, { 'content-type': 'application/json' })).status()).toBe(401);
 });
