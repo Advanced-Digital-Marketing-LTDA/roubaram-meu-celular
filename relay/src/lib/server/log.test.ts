@@ -22,7 +22,11 @@ describe('levelFor', () => {
   });
 
   it('is error for any unknown error, whatever its status', () => {
-    fc.assert(fc.property(fc.integer({ min: 100, max: 599 }), status => levelFor('unknown', status) === 'error'));
+    fc.assert(
+      fc.property(fc.integer({ min: 100, max: 599 }), status => {
+        expect(levelFor('unknown', status)).toBe('error');
+      })
+    );
   });
 });
 
