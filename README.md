@@ -1,1 +1,9 @@
-# roubaram-meu-celular
+# Roubaram Meu Celular
+
+Stolen mode for Android: an Android device owner app and the relay server that sends its alerts. One repo holds both parts, each in its own folder. The relay is here; the Android app comes next.
+
+| Folder | What it is | License |
+| --- | --- | --- |
+| [relay](relay/README.md) | SvelteKit relay server, from App-Bootstrap-ADM, deployed by Coolify | [PolyForm Shield 1.0.0](relay/LICENSE) |
+
+Each folder keeps its own license.
