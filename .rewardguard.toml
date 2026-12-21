@@ -1,0 +1,14 @@
+# Read from the trusted base; proposed changes cannot alter their own review.
+# The relay and android workflows run the tests on every pull request that changes their folder, so RewardGuard does not run them again.
+run_tests = false
+
+[judge]
+model = "jev-1.13.0"
+
+[explainer]
+model = "claude-haiku-5-5"
+effort = "low"
+
+[content]
+enabled = true
+

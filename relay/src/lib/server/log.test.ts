@@ -2,10 +2,11 @@ import * as fc from 'fast-check';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { errorEntry, formatEntry, levelFor, logError } from './log';
 
-const context = { id: 'abc', status: 500, method: 'GET', path: '/x', time: new Date('2026-12-21T12:00:00.000Z') };
+const context = { id: 'abc', kind: 'framework' as const, status: 500, method: 'GET', path: '/x', time: new Date('2026-12-21T12:00:00.000Z') };
 
 const contexts = fc.record({
   id: fc.uuid(),
+  kind: fc.constantFrom('app', 'framework', 'unknown', 'validation'),
   status: fc.integer({ min: 400, max: 599 }),
   method: fc.constantFrom('GET', 'POST', 'PUT', 'DELETE'),
   path: fc.webPath(),
@@ -16,8 +17,16 @@ afterEach(() => vi.restoreAllMocks());
 
 describe('levelFor', () => {
   it('is error from 500 and warn below', () => {
-    expect(levelFor(499)).toBe('warn');
-    expect(levelFor(500)).toBe('error');
+    expect(levelFor('framework', 499)).toBe('warn');
+    expect(levelFor('framework', 500)).toBe('error');
+  });
+
+  it('is error for any unknown error, whatever its status', () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 100, max: 599 }), status => {
+        expect(levelFor('unknown', status)).toBe('error');
+      })
+    );
   });
 });
 
@@ -28,6 +37,7 @@ describe('errorEntry', () => {
       level: 'error',
       time: '2026-12-21T12:00:00.000Z',
       id: 'abc',
+      kind: 'framework',
       status: 500,
       method: 'GET',
       path: '/x',
@@ -57,11 +67,12 @@ describe('errorEntry', () => {
         const parsed = JSON.parse(line);
         expect(parsed).toMatchObject({
           id: ctx.id,
+          kind: ctx.kind,
           status: ctx.status,
           method: ctx.method,
           path: ctx.path,
           time: ctx.time.toISOString(),
-          level: ctx.status >= 500 ? 'error' : 'warn'
+          level: ctx.kind === 'unknown' || ctx.status >= 500 ? 'error' : 'warn'
         });
       })
     );

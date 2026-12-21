@@ -1,0 +1,21 @@
+name: Claude review
+
+on:
+  pull_request:
+    types: [ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: claude-review-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  claude-review:
+    permissions:
+      contents: read
+      pull-requests: write
+    # Langlo main, the commit that raises the review to 60 turns
+    uses: Advanced-Digital-Marketing-LTDA/Langlo/.github/workflows/reusable-claude-review.yml@945ef44c3b253f52bb02396e458f5af4269f20b3
+    secrets: inherit

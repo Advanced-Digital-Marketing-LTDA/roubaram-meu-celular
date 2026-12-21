@@ -1,7 +1,8 @@
+import adapter from '@sveltejs/adapter-node';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
-  plugins: [sveltekit()],
-  test: { include: ['src/**/*.test.ts'], environment: 'node' }
+  plugins: [sveltekit({ adapter: adapter() })],
+  test: { include: ['src/**/*.test.ts', 'scripts/**/*.test.mjs'], exclude: ['**/node_modules/**', '**/.stryker-tmp/**'], environment: 'node' }
 });
