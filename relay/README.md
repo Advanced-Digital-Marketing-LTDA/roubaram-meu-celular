@@ -29,7 +29,7 @@ No test may call 190.
 
 ## Pairing a phone
 
-Open `/parear`, type the setup key, and fill in the owner and the trusted contact. The page shows a QR code that pairs one phone and works for 10 minutes. A new code for the same owner replaces the earlier one. Sending the form again with the same owner phone number updates both people and gives a code for another phone.
+Open `/parear`, type the setup key, and fill in the owner and the trusted contact. The page shows a QR code that pairs one phone and works for 10 minutes. A new code for the same owner replaces the earlier one. Sending the form again with the same owner phone number updates both people and gives a code for another phone. The trusted contact changes only here, never from a phone, so a thief holding the phone cannot take over the alerts.
 
 The QR code holds `<ORIGIN>/parear#<code>`. The phone makes a P-256 key pair, keeps the private key, and sends:
 
@@ -62,13 +62,9 @@ Request numbers are whole numbers from 1 that the phone never uses twice. They m
 | `400` | The request number, JSON or data is not valid |
 | `401` | Not signed, phone not paired, or the signature does not match |
 | `403` | The pairing code was used, replaced or has expired. As plain text: the content type was missing or wrong; SvelteKit answers that itself, before the relay's error logging |
-| `409` | The request was carried out before, is too old or was replaced by a newer one; or the phone is paired already. Sending it again gives the same answer |
+| `409` | The request was carried out before, or is too old; or the phone is paired already. Sending it again gives the same answer |
 
-`PUT /api/v1/contact` replaces the owner's trusted contact: `{"name", "phone", "whatsapp", "email"}`. Phone numbers need `+` and the country code; `whatsapp` is `null` when it is the phone number. The answer is the contact as stored.
-
-A contact update older than the last one from the same phone is refused, so a delayed request cannot bring back an old contact.
-
-New signed routes do their work inside `carryOut` from `#lib/server/requests.js`. It keeps the request number and the work's changes together: after a `500` the phone can send the same request again.
+Events and positions (RMC-11) bring the first signed routes. A signed route does its work inside `carryOut` from `#lib/server/requests.js`. It keeps the request number and the work's changes together: after a `500` the phone can send the same request again.
 
 ## Database
 

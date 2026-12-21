@@ -43,28 +43,6 @@ export function parsePerson(input: unknown): { person: Person } | { invalid: Per
   return { person: { name, phone, whatsapp: whatsapp === phone ? null : whatsapp, email } as Person };
 }
 
-/** The signed request a change came in. */
-export interface PhoneSource {
-  phoneId: string;
-  number: number;
-}
-
-/**
- * Replaces an owner's trusted contact and gives true, or gives false and keeps it when the same phone has already sent a
- * newer one. Changes from the relay page have no phone source and always apply.
- */
-export function saveContact(db: DatabaseSync, ownerId: string, contact: Person, now: number, source: PhoneSource | null): boolean {
-  const { phoneId, number } = source ?? { phoneId: null, number: null };
-  const saved = db.prepare(
-    `INSERT INTO contacts (owner_id, name, phone, whatsapp, email, updated_at, phone_id, request_number) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT (owner_id) DO UPDATE SET
-       name = excluded.name, phone = excluded.phone, whatsapp = excluded.whatsapp, email = excluded.email,
-       updated_at = excluded.updated_at, phone_id = excluded.phone_id, request_number = excluded.request_number
-     WHERE excluded.phone_id IS NULL OR contacts.phone_id IS NOT excluded.phone_id OR contacts.request_number < excluded.request_number`
-  ).run(ownerId, contact.name, contact.phone, contact.whatsapp, contact.email, now, phoneId, number);
-  return saved.changes === 1;
-}
-
 /** Stores an owner with their trusted contact, or updates the owner who has the same phone number. Gives the owner's id. */
 export function saveOwner(db: DatabaseSync, owner: Person, contact: Person, now: number): string {
   const saved = db.prepare(
@@ -72,6 +50,10 @@ export function saveOwner(db: DatabaseSync, owner: Person, contact: Person, now:
      ON CONFLICT (phone) DO UPDATE SET name = excluded.name, whatsapp = excluded.whatsapp, email = excluded.email
      RETURNING id`
   ).get(crypto.randomUUID(), owner.name, owner.phone, owner.whatsapp, owner.email, now) as { id: string };
-  saveContact(db, saved.id, contact, now, null);
+  db.prepare(
+    `INSERT INTO contacts (owner_id, name, phone, whatsapp, email, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT (owner_id) DO UPDATE SET
+       name = excluded.name, phone = excluded.phone, whatsapp = excluded.whatsapp, email = excluded.email, updated_at = excluded.updated_at`
+  ).run(saved.id, contact.name, contact.phone, contact.whatsapp, contact.email, now);
   return saved.id;
 }

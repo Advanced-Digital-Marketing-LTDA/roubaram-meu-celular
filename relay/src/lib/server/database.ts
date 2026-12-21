@@ -18,9 +18,7 @@ const SCHEMA = `
     phone TEXT NOT NULL,
     whatsapp TEXT,
     email TEXT NOT NULL,
-    updated_at INTEGER NOT NULL,
-    phone_id TEXT REFERENCES phones (id),
-    request_number INTEGER
+    updated_at INTEGER NOT NULL
   ) STRICT;
   CREATE TABLE pairing_codes (
     code_hash TEXT PRIMARY KEY,

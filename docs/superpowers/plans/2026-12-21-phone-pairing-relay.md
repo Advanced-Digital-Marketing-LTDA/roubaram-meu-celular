@@ -26,11 +26,11 @@
 ## Tasks
 
 - [ ] **1. Settings and database.** `settings.ts`: `setupKey(): string`, `dataDir(): string`. `database.ts`: `openDatabase(dir: string): DatabaseSync` (creates the schema, keeps data on reopen, refuses an unknown schema version), `database(): DatabaseSync` (one open handle).
-- [ ] **2. People.** `people.ts`: `parsePerson(input: unknown): { person: Person } | { invalid: Field[] }`, `saveOwner(db, owner, contact, now): string`, `saveContact(db, ownerId, contact, now): void`.
-- [ ] **3. Signatures.** `signatures.ts`: `requestText(...)`, `pairingText(code, publicKey)`, `readPublicKey(base64): KeyObject | null`, `isSignedBy(key, text, signature): boolean`.
-- [ ] **4. Signed requests.** `requests.ts`: `takeNumber(db, phoneId, number): 'taken' | 'repeated' | 'too old'`, `readSigned(db, request): Promise<{ phoneId, ownerId, body }>`, `readJson(body): unknown`.
+- [ ] **2. People.** `people.ts`: `parsePerson(input: unknown): { person: Person } | { invalid: Field[] }`, `saveOwner(db, owner, contact, now): string`.
+- [ ] **3. Signatures.** `signatures.ts`: `requestText(...)`, `pairingText(code, publicKey)`, `readPublicKey(base64): KeyObject` (throws on any other key), `isSignedBy(key, text, signature): boolean`.
+- [ ] **4. Signed requests.** `requests.ts`: `takeNumber(db, phoneId, number): 'taken' | 'repeated' | 'too old'`, `carryOut(db, request, work): Promise<T>`, `readJson(body): unknown`.
 - [ ] **5. Pairing.** `pairing.ts`: `newPairingCode(db, ownerId, now): string`, `pairPhone(db, input, now): string`, `qr.ts`: `qrPath(text): { size, path }`.
-- [ ] **6. Routes and page.** `POST /api/v1/pair` (201), `PUT /api/v1/contact` (200), `/parear` form action and page.
+- [ ] **6. Routes and page.** `POST /api/v1/pair` (201), `/parear` form action and page.
 - [ ] **7. Container, CI, docs, E2E.** `/data` in the Dockerfile, variables in `relay.yml`, `.env.example`, README and AGENTS.md, `e2e/pairing.spec.ts`.
 
 Each task is test first: write the tests, watch them fail, implement, watch them pass, run Stryker on the files, commit.

@@ -47,6 +47,17 @@ it('refuses a wrong setup key, stores nothing and never sends the key back', asy
   expect(logs()).toEqual([expect.objectContaining({ status: 403, path: '/parear', message: 'Setup key is wrong' })]);
 });
 
+it('stores nothing when ORIGIN is missing', async () => {
+  vi.stubEnv('ORIGIN', undefined);
+  try {
+    await expect(submit(typed)).rejects.toThrow('ORIGIN');
+  } finally {
+    vi.stubEnv('ORIGIN', 'https://relay.example');
+  }
+  expect(rows('owners')).toEqual([]);
+  expect(rows('pairing_codes')).toEqual([]);
+});
+
 it('names every wrong field of both people, stores nothing and logs no personal data', async () => {
   const result = await submit({ ...typed, ownerEmail: 'secret', contactPhone: '1234' });
   expect(result).toMatchObject({ status: 400, data: { wrongKey: false, invalid: ['ownerEmail', 'contactPhone'], values: { ownerEmail: 'secret', contactPhone: '1234' } } });

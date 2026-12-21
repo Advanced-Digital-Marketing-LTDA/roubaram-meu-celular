@@ -9,7 +9,7 @@ Approved by Andrew on Dec 21, 2026.
 1. Andrew opens `/parear`, enters `SETUP_KEY` and fills in the owner and the trusted contact: name, phone, WhatsApp if different, email.
 2. The page shows a QR code holding `<origin>/parear#<code>`. The code works once, for 10 minutes by the relay's clock. The relay stores only its SHA-256. A new QR code for the same owner replaces the earlier one.
 3. The phone makes a P-256 key in the Android Keystore and sends `POST /api/v1/pair` with the code, its public key and a signature that proves it holds the private key. It makes a new key for each scan, so a lost answer is solved by scanning a new QR code.
-4. Every later request is signed. `PUT /api/v1/contact` is the first signed route.
+4. Every later request is signed. The first signed routes come with RMC-11.
 
 ## Signed requests
 
@@ -24,11 +24,11 @@ Headers: `x-rmc-phone` (phone id), `x-rmc-number` (request number), `x-rmc-signa
 
 Pairing signs `RMC1-PAIR`, the code and the base64 public key, joined by `\n`.
 
-The phone's clock takes no part, because a thief can change it and a time check would then block the stolen phone's own alerts. Each request carries a number the phone never uses twice. The relay refuses a number it has seen, and one 1,000 or more below the highest it has seen. Requests may arrive out of order inside that window. The number and the request's changes are saved together or not at all. A contact update older than the last one from the same phone is refused.
+The phone's clock takes no part, because a thief can change it and a time check would then block the stolen phone's own alerts. Each request carries a number the phone never uses twice. The relay refuses a number it has seen, and one 1,000 or more below the highest it has seen. Requests may arrive out of order inside that window. The number and the request's changes are saved together or not at all.
 
 ## Records
 
-An owner is known by phone number. Submitting `/parear` again with the same number updates the owner and contact and gives a QR code for another phone. Phone numbers are stored in E.164 form and must be typed with `+` and the country code. A WhatsApp number equal to the phone number is stored as none.
+An owner is known by phone number. Submitting `/parear` again with the same number updates the owner and contact and gives a QR code for another phone. The trusted contact changes only on `/parear`, never from a phone, because a thief holding the unlocked phone could otherwise send the alerts to themselves. Phone numbers are stored in E.164 form and must be typed with `+` and the country code. A WhatsApp number equal to the phone number is stored as none.
 
 ## Approaches
 

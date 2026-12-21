@@ -39,10 +39,11 @@ export const actions = {
       return fail(400, { wrongKey: false, invalid, values });
     }
 
+    const address = origin();
     const db = database();
     const now = Date.now();
     const code = inTransaction(db, () => newPairingCode(db, saveOwner(db, owner.person, contact.person, now), now));
-    const link = `${origin()}/parear#${code}`;
+    const link = `${address}/parear#${code}`;
     return { link, qr: qrPath(link) };
   }
 };

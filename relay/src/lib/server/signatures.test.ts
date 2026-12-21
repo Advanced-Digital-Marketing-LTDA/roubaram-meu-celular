@@ -9,8 +9,8 @@ const signed = (text: string) => sign('sha256', Buffer.from(text), privateKey).t
 
 describe('signed text', () => {
   it('covers every part of a request, one per line', () => {
-    expect(requestText({ method: 'PUT', path: '/api/v1/contact?a=1', phoneId: 'p1', number: '7', body: Buffer.from('abc') })).toBe(
-      'RMC1\nPUT\n/api/v1/contact?a=1\np1\n7\nba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'
+    expect(requestText({ method: 'PUT', path: '/api/v1/example?a=1', phoneId: 'p1', number: '7', body: Buffer.from('abc') })).toBe(
+      'RMC1\nPUT\n/api/v1/example?a=1\np1\n7\nba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'
     );
   });
 

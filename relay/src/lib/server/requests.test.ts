@@ -7,7 +7,7 @@ import { carryOut, readJson, takeNumber, type SignedRequest } from './requests';
 import { requestText } from './signatures';
 
 const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
-const URL_ = 'http://localhost/api/v1/contact?x=1';
+const URL_ = 'http://localhost/api/v1/example?x=1';
 let db: DatabaseSync;
 
 function addPhone(id: string) {
@@ -27,7 +27,7 @@ afterEach(() => db.close());
 
 function signedRequest(number: string, { phoneId = 'p1', sent = '{"a":1}', url = URL_, method = 'PUT', drop = '' } = {}) {
   const body = '{"a":1}';
-  const text = requestText({ method: 'PUT', path: '/api/v1/contact?x=1', phoneId: 'p1', number, body: Buffer.from(body) });
+  const text = requestText({ method: 'PUT', path: '/api/v1/example?x=1', phoneId: 'p1', number, body: Buffer.from(body) });
   const headers = new Headers({ 'x-rmc-phone': phoneId, 'x-rmc-number': number, 'x-rmc-signature': sign('sha256', Buffer.from(text), privateKey).toString('base64') });
   headers.delete(drop || 'none');
   return new Request(url, { method, headers, body: sent });
@@ -100,7 +100,7 @@ describe('carryOut', () => {
     ['another phone', { phoneId: 'p2' }],
     ['another body', { sent: '{"a":2}' }],
     ['another path', { url: 'http://localhost/api/v1/other?x=1' }],
-    ['another query', { url: 'http://localhost/api/v1/contact?x=2' }],
+    ['another query', { url: 'http://localhost/api/v1/example?x=2' }],
     ['another method', { method: 'POST' }]
   ])('refuses a signature used for %s, and leaves the number free', async (_, change) => {
     await expect(readSigned(db, signedRequest('1', change))).rejects.toEqual(refusal(401, 'Signature does not match'));

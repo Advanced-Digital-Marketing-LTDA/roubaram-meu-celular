@@ -1,7 +1,7 @@
 import { generateKeyPairSync, randomInt, sign } from 'node:crypto';
 import type { Page } from '@playwright/test';
 import { encode } from 'uqr';
-import { pairingText, requestText } from '../src/lib/server/signatures.js';
+import { pairingText } from '../src/lib/server/signatures.js';
 import { expect, test } from './fixtures.js';
 
 const setupKey = process.env.SETUP_KEY;
@@ -28,7 +28,7 @@ async function submitForm(page: Page) {
 
 const fitsViewport = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 
-test('a phone pairs once with the QR code and then only its own new signed requests are taken', async ({ page, request, baseURL }) => {
+test('a phone pairs with the QR code, which works only once', async ({ page, request, baseURL }) => {
   await fillForm(page);
   expect(await fitsViewport(page)).toBe(true);
   const { status, html } = await submitForm(page);
@@ -50,29 +50,11 @@ test('a phone pairs once with the QR code and then only its own new signed reque
   const pair = () => request.post('/api/v1/pair', { data: { code, publicKey: key, signature: signText(pairingText(code, key)) } });
   const paired = await pair();
   expect(paired.status()).toBe(201);
-  const { phoneId } = await paired.json();
-  expect((await pair()).status()).toBe(403);
-
-  const path = '/api/v1/contact';
-  const contact = { name: 'Bia', phone: newNumber(), whatsapp: null, email: 'bia@example.com' };
-  const body = JSON.stringify(contact);
-  const headers = (number: string) => ({
-    'content-type': 'application/json', 'x-rmc-phone': phoneId, 'x-rmc-number': number,
-    'x-rmc-signature': signText(requestText({ method: 'PUT', path, phoneId, number, body: Buffer.from(body) }))
-  });
-  const put = (sent: string, sentHeaders: Record<string, string>) => request.put(path, { data: Buffer.from(sent), headers: sentHeaders });
-
-  const stored = await put(body, headers('2'));
-  expect(stored.status()).toBe(200);
-  expect(await stored.json()).toEqual(contact);
-  // Number 1 is older than the contact stored with number 2.
-  expect((await put(body, headers('1'))).status()).toBe(409);
-  const repeated = await put(body, headers('2'));
-  expect(repeated.status()).toBe(409);
+  expect((await paired.json()).phoneId).toMatch(/^[0-9a-f-]{36}$/);
+  const repeated = await pair();
+  expect(repeated.status()).toBe(403);
   // The id comes from the hook that logs the refusal.
   expect((await repeated.json()).id).toMatch(/^[0-9a-f-]{36}$/);
-  expect((await put(body.replace('Bia', 'Eva'), headers('3'))).status()).toBe(401);
-  expect((await put(body, { 'content-type': 'application/json' })).status()).toBe(401);
 });
 
 test.describe('wrong setup key', () => {
