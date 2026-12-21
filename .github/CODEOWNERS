@@ -1,4 +1,14 @@
-# Review ownership for CI and RewardGuard configuration.
+# Review ownership for CI, review and test gate configuration.
 /.github/ @Bonobo791
 /.rewardguard.toml @Bonobo791
-
+/.secretlintrc.json @Bonobo791
+/.sonarcloud.properties @Bonobo791
+/AGENTS.md @Bonobo791
+/CLAUDE.md @Bonobo791
+/relay/stryker.config.mjs @Bonobo791
+/relay/stryker.changed.config.mjs @Bonobo791
+/relay/scripts/ @Bonobo791
+/relay/playwright.config.ts @Bonobo791
+/relay/e2e/fixtures.ts @Bonobo791
+/relay/vite.config.js @Bonobo791
+/android/core/build.gradle.kts @Bonobo791

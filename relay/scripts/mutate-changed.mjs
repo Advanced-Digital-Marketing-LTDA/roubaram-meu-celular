@@ -1,9 +1,11 @@
-// Runs Stryker on the relay source files a pull request changes and fails if any mutant in them survives.
+// Runs Stryker on the relay source files a pull request changes, and on the sources of its changed tests, and fails if
+// any mutant in them survives or a changed file is neither mutated nor covered by the E2E suite.
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, join, matchesGlob } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { unmutated } from '../stryker.config.mjs';
+import { mutationTargets } from './changed-files.mjs';
 
 // Paths and Stryker are relative to the relay folder, wherever the script is started from.
 const relay = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -16,18 +18,18 @@ const git = '/usr/bin/git';
 if (!existsSync(git)) throw new Error(`git was not found at ${git}`);
 const stryker = join(relay, 'node_modules', '@stryker-mutator', 'core', 'bin', 'stryker.js');
 if (!existsSync(stryker)) throw new Error(`Stryker was not found at ${stryker}; run npm ci first`);
-const diff = spawnSync(git, ['diff', '--name-only', '--diff-filter=AMR', '--relative', `${base}...HEAD`, '--', 'src'], { cwd: relay, encoding: 'utf8' });
+const diff = spawnSync(git, ['diff', '--name-only', '--diff-filter=AMR', '--relative', `${base}...HEAD`, '--', 'src', 'scripts'], { cwd: relay, encoding: 'utf8' });
 if (diff.error) throw diff.error;
 if (diff.status !== 0) throw new Error(`git diff ${base}...HEAD failed with status ${diff.status}: ${diff.stderr}`);
 const changed = diff.stdout.split('\n').filter(Boolean);
-const isSkipped = file => unmutated.some(pattern => matchesGlob(file, pattern));
-const files = changed.filter(file => file.endsWith('.ts') && !isSkipped(file));
-const notMutated = changed.filter(file => !files.includes(file) && !isSkipped(file));
-if (notMutated.length > 0) {
-  console.warn(`WARNING: ${notMutated.length} changed file(s) are not mutation tested; the E2E suite must cover them:\n${notMutated.join('\n')}`);
+const { mutate, uncovered } = mutationTargets(changed, file => existsSync(join(relay, file)));
+if (uncovered.length > 0) {
+  throw new Error(`${uncovered.length} changed file(s) are neither mutation tested nor covered by the E2E suite:\n${uncovered.join('\n')}`);
 }
+// Entry scripts that only wire modules together are exempt, as in stryker.config.mjs.
+const files = mutate.filter(file => !unmutated.some(pattern => matchesGlob(file, pattern)));
 if (files.length === 0) {
-  console.log('No changed TypeScript source files to mutate.');
+  console.log('No changed source files to mutate.');
   process.exit(0);
 }
 console.log(`Mutating ${files.length} changed file(s):\n${files.join('\n')}`);

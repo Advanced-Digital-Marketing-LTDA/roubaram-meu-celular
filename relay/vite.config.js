@@ -4,5 +4,5 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   plugins: [sveltekit({ adapter: adapter() })],
-  test: { include: ['src/**/*.test.ts'], exclude: ['**/node_modules/**', '**/.stryker-tmp/**'], environment: 'node' }
+  test: { include: ['src/**/*.test.ts', 'scripts/**/*.test.mjs'], exclude: ['**/node_modules/**', '**/.stryker-tmp/**'], environment: 'node' }
 });

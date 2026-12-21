@@ -18,7 +18,7 @@
     "test": "vitest run",
     "test:mutation": "stryker run",
     "test:e2e": "playwright test",
-    "scan:secrets": "cd .. && git ls-files -z | xargs -0 relay/node_modules/.bin/secretlint --secretlintrc .secretlintrc.json"
+    "scan:secrets": "node scripts/scan-secrets.mjs"
   },
   "devDependencies": {
     "@playwright/test": "1.66.1",

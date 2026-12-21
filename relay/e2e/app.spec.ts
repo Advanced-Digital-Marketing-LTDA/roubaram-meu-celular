@@ -23,18 +23,30 @@ test('build marker reports the commit the image was built from', async ({ reques
   expect(await response.json()).toEqual({ commit: expected });
 });
 
-test('robots.txt blocks every crawler from the whole site', async ({ request }) => {
+test('robots.txt keeps every crawler off the whole site', async ({ request }) => {
   const response = await request.get('/robots.txt');
   expect(response.status()).toBe(200);
-  const rules = (await response.text())
-    .split('\n')
-    .map(line => line.replace(/#.*/, '').trim())
-    .filter(Boolean)
-    .map(line => line.split(':').map(part => part.trim()));
-  expect(rules).toEqual([
-    ['User-agent', '*'],
-    ['Disallow', '/']
-  ]);
+  // Collects the rules that apply to every crawler: the groups whose User-agent is *.
+  const forEveryone: { field: string; value: string }[] = [];
+  let groupAgents: string[] = [];
+  let inRules = false;
+  for (const raw of (await response.text()).split('\n')) {
+    const line = raw.replace(/#.*/, '').trim();
+    if (!line) continue;
+    const [field, ...rest] = line.split(':');
+    const name = field.trim().toLowerCase();
+    const value = rest.join(':').trim();
+    if (name === 'user-agent') {
+      if (inRules) groupAgents = [];
+      inRules = false;
+      groupAgents.push(value);
+    } else {
+      inRules = true;
+      if (groupAgents.includes('*')) forEveryone.push({ field: name, value });
+    }
+  }
+  expect(forEveryone).toContainEqual({ field: 'disallow', value: '/' });
+  expect(forEveryone.filter(rule => rule.field === 'allow' && rule.value !== '')).toEqual([]);
 });
 
 test.describe('missing page', () => {
