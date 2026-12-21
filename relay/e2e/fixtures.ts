@@ -26,7 +26,9 @@ export const test = base.extend<Options & { browserProblems: string[] }>({
       page.on('requestfailed', request => {
         // The browser drops a GET it started on its own, such as the icon or a page preloaded when the pointer rests on a
         // link, once the test moves to the next page. A page or icon that is missing still fails through the response check.
-        if (request.method() === 'GET' && request.failure()?.errorText === 'net::ERR_ABORTED') return;
+        // A fetch or XHR comes from the app's own code, so an aborted one is always a problem.
+        const startedByBrowser = !['fetch', 'xhr'].includes(request.resourceType());
+        if (startedByBrowser && request.method() === 'GET' && request.failure()?.errorText === 'net::ERR_ABORTED') return;
         problems.push(`request failed: ${request.method()} ${request.url()} ${request.failure()?.errorText}`);
       });
       page.on('response', response => {

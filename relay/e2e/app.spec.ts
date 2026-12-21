@@ -60,3 +60,18 @@ test.describe('missing page', () => {
     expect(documentLoads).toEqual([]);
   });
 });
+
+test.describe('browser problem checks', () => {
+  // The fixture must fail a test whose page aborts its own fetch; test.fail() turns that expected failure green.
+  test.fail();
+
+  test('an aborted fetch from the page fails the test', async ({ page }) => {
+    await page.goto('/', { waitUntil: 'networkidle' });
+    await page.evaluate(async () => {
+      const controller = new AbortController();
+      const request = fetch('/healthz', { signal: controller.signal });
+      controller.abort();
+      await request.catch(() => undefined);
+    });
+  });
+});

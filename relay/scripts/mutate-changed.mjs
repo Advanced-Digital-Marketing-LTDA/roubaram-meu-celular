@@ -22,7 +22,7 @@ if (diff.status !== 0) throw new Error(`git diff ${base}...HEAD failed with stat
 const changed = diff.stdout.split('\n').filter(Boolean);
 const isSkipped = file => unmutated.some(pattern => matchesGlob(file, pattern));
 const files = changed.filter(file => file.endsWith('.ts') && !isSkipped(file));
-const notMutated = changed.filter(file => !files.includes(file) && !file.endsWith('.test.ts'));
+const notMutated = changed.filter(file => !files.includes(file) && !isSkipped(file));
 if (notMutated.length > 0) {
   console.warn(`WARNING: ${notMutated.length} changed file(s) are not mutation tested; the E2E suite must cover them:\n${notMutated.join('\n')}`);
 }
