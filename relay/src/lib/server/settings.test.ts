@@ -43,8 +43,13 @@ describe('origin', () => {
     expect(origin()).toBe('https://relay.example');
   });
 
-  it.each([undefined, ''])('fails when ORIGIN is %s', value => {
+  it('takes http for a relay on this machine', () => {
+    vi.stubEnv('ORIGIN', 'http://127.0.0.1:4330');
+    expect(origin()).toBe('http://127.0.0.1:4330');
+  });
+
+  it.each([undefined, '', 'relay.example', 'javascript:x', 'ftp://relay.example', 'xhttp://relay.example'])('fails when ORIGIN is %s', value => {
     vi.stubEnv('ORIGIN', value);
-    expect(() => origin()).toThrow('ORIGIN');
+    expect(() => origin()).toThrow('ORIGIN must be the public http or https address of the relay');
   });
 });

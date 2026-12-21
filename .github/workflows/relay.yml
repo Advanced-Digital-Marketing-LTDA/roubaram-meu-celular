@@ -32,7 +32,9 @@ jobs:
       - name: Build production image
         run: docker build --build-arg SOURCE_COMMIT=${{ github.sha }} -t rmc-relay .
       - name: Make a setup key for this run
-        run: echo "SETUP_KEY=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+        run: |
+          key=$(openssl rand -hex 32)
+          echo "SETUP_KEY=$key" >> "$GITHUB_ENV"
       - name: Check container
         run: |
           docker run -d --name rmc-relay --read-only --tmpfs /tmp -v rmc-data:/data -e ORIGIN=http://127.0.0.1:4330 -e DATA_DIR=/data -e SETUP_KEY -p 127.0.0.1:4330:3000 rmc-relay

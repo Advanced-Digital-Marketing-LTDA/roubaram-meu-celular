@@ -92,7 +92,10 @@ it('stores both people and gives a QR code that opens this relay with the new co
 it('keeps nothing when the code cannot be stored', async () => {
   const before = rows('owners');
   database().exec("CREATE TRIGGER stop BEFORE INSERT ON pairing_codes BEGIN SELECT RAISE(ABORT, 'disk problem'); END");
-  await expect(submit({ ...typed, ownerPhone: '+5511900000009' })).rejects.toThrow('disk problem');
-  database().exec('DROP TRIGGER stop');
+  try {
+    await expect(submit({ ...typed, ownerPhone: '+5511900000009' })).rejects.toThrow('disk problem');
+  } finally {
+    database().exec('DROP TRIGGER stop');
+  }
   expect(rows('owners')).toEqual(before);
 });

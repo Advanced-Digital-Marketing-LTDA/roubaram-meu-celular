@@ -19,7 +19,7 @@ export function dataDir(): string {
 
 /** The relay's public address, which goes into QR codes. The request's own Host header is never trusted for this. */
 export function origin(): string {
-  const address = process.env.ORIGIN;
-  if (!address) throw new Error('ORIGIN must be the public address of the relay');
-  return new URL(address).origin;
+  const address = URL.parse(String(process.env.ORIGIN));
+  if (address === null || !['http:', 'https:'].includes(address.protocol)) throw new Error('ORIGIN must be the public http or https address of the relay');
+  return address.origin;
 }
