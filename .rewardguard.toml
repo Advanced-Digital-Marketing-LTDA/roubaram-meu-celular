@@ -1,5 +1,5 @@
 # Read from the trusted base; proposed changes cannot alter their own review.
-# Tests run in the relay and android workflows on every pull request, so RewardGuard does not run them again.
+# The relay and android workflows run the tests on every pull request that changes their folder, so RewardGuard does not run them again.
 run_tests = false
 
 [judge]

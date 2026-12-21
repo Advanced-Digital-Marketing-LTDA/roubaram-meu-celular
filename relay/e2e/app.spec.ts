@@ -26,10 +26,9 @@ test('build marker reports the commit the image was built from', async ({ reques
 test('robots.txt keeps every crawler off the whole site', async ({ request }) => {
   const response = await request.get('/robots.txt');
   expect(response.status()).toBe(200);
-  // Collects the rules that apply to every crawler: the groups whose User-agent is *.
-  const forEveryone: { field: string; value: string }[] = [];
-  let groupAgents: string[] = [];
-  let inRules = false;
+  // Splits the file into groups. A crawler follows only its own named group, so every group must keep it off the site.
+  const groups: { agents: string[]; rules: { field: string; value: string }[] }[] = [];
+  let inRules = true;
   for (const raw of (await response.text()).split('\n')) {
     const line = raw.replace(/#.*/, '').trim();
     if (!line) continue;
@@ -37,16 +36,19 @@ test('robots.txt keeps every crawler off the whole site', async ({ request }) =>
     const name = field.trim().toLowerCase();
     const value = rest.join(':').trim();
     if (name === 'user-agent') {
-      if (inRules) groupAgents = [];
+      if (inRules) groups.push({ agents: [], rules: [] });
       inRules = false;
-      groupAgents.push(value);
+      groups.at(-1)?.agents.push(value);
     } else {
       inRules = true;
-      if (groupAgents.includes('*')) forEveryone.push({ field: name, value });
+      groups.at(-1)?.rules.push({ field: name, value });
     }
   }
-  expect(forEveryone).toContainEqual({ field: 'disallow', value: '/' });
-  expect(forEveryone.filter(rule => rule.field === 'allow' && rule.value !== '')).toEqual([]);
+  expect(groups.flatMap(group => group.agents)).toContain('*');
+  for (const group of groups) {
+    expect(group.rules, `rules for ${group.agents.join(', ')}`).toContainEqual({ field: 'disallow', value: '/' });
+    expect(group.rules.filter(rule => rule.field === 'allow' && rule.value !== '')).toEqual([]);
+  }
 });
 
 test.describe('missing page', () => {

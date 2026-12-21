@@ -21,7 +21,7 @@ Only functionality, property and mutation tests:
 
 - `npm test` runs Vitest. Property tests use fast-check.
 - `npm run test:mutation` runs Stryker on every source file and fails below a 100% mutation score.
-- `node scripts/mutate-changed.mjs origin/main` runs Stryker on the source files changed since `origin/main`, and on the sources of changed tests. It fails if any mutant in them survives, or if a changed file is neither mutated nor covered by the E2E suite (`src/app.html` and `.svelte` files). CI runs it on every pull request.
+- `node scripts/mutate-changed.mjs origin/main` runs Stryker on the source files changed since `origin/main`, and on the sources of changed tests. It fails if any mutant in them survives, or if a changed file is neither mutated nor covered by the E2E suite (`src/app.html` and `.svelte` files). Type declarations (`.d.ts`) and the gate's own entry scripts (`scripts/mutate-changed.mjs`, `scripts/scan-secrets.mjs`) are skipped. CI runs it on every pull request.
 - `npm run test:e2e` runs Playwright against a running relay, on a desktop and a phone viewport. Set `APP_URL` to the relay and `EXPECTED_COMMIT` to the commit it was built from. CI runs it against the production image.
 - `npm run scan:secrets` runs secretlint on every tracked file in the repo, relay and android. CI runs it on every pull request.
 
