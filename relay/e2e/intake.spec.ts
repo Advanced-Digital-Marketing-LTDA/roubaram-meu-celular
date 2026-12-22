@@ -31,7 +31,7 @@ test('a paired phone reports positions, events and files, and each gets the next
     const { entryId, receivedAt } = await answer.json();
     expect(entryId).toBeGreaterThan(last);
     // The relay's own time, not the day-old one the phone sent.
-    expect(receivedAt).toBeGreaterThan(time + 80_000_000);
+    expect(Math.abs(receivedAt - Date.now())).toBeLessThan(60_000);
     last = entryId;
   }
   const [path, type, body] = reports[0];

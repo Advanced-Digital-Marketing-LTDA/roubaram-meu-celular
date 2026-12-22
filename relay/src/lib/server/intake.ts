@@ -29,8 +29,11 @@ const FILE_MARKS = new Map<string | undefined, { offset: number; bytes: Buffer }
 
 const isWithin = (value: unknown, low: number, high: number) => typeof value === 'number' && value >= low && value <= high;
 
-/** Reads the fields of a JSON object; any other JSON value has none. */
-const readFields = (body: Uint8Array): Record<string, unknown> => Object(readJson(body));
+function readFields(body: Uint8Array): Record<string, unknown> {
+  const value = readJson(body);
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return refuse(400, 'Body is not a JSON object');
+  return value as Record<string, unknown>;
+}
 
 export function readPosition(body: Uint8Array): Report {
   const { time, ...details } = readFields(body);

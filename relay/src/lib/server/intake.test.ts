@@ -55,8 +55,9 @@ describe('readPosition', () => {
     for (const value of values) expect(() => readPosition(json({ ...position, [field]: value }))).toThrow(refusal(400, `Position ${field} is not valid`));
   });
 
-  it.each([null, 1, 'x', []])('refuses %j in place of a position', value => {
-    expect(() => readPosition(json(value))).toThrow(refusal(400, 'Position time is not valid'));
+  it.each([null, 1, 'x', []])('refuses %j in place of a report', value => {
+    expect(() => readPosition(json(value))).toThrow(refusal(400, 'Body is not a JSON object'));
+    expect(() => readEvent(json(value))).toThrow(refusal(400, 'Body is not a JSON object'));
   });
 
   it('refuses an accuracy too large to be a number', () => {
