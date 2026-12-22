@@ -15,47 +15,60 @@ export function markLogged(request: IncomingMessage): void {
   logged.add(request);
 }
 
+/** The body `Response.json({ message })` makes, and no other: SvelteKit refuses a caller that asks for JSON with it. */
+const JSON_REASON = /^\{"message":("(?:[^"\\\0-\x1f]|\\(?:["\\/bfnrt]|u[0-9a-f]{4}))*")\}$/;
+
 /**
- * Keeps the start of the text SvelteKit refuses a request with, which it sends with a length and no content type. A page or
- * JSON is never kept, because it can hold what someone typed. Without a length the headers may have been sent in one step,
- * and Node then does not say what they were.
+ * The reason in the first part of an answer, or undefined. SvelteKit sends its refusals with a length, as text without a
+ * content type or as JSON. A page or any other JSON is never copied, because it can hold what someone typed. Without a
+ * length the headers may have been sent in one step, and Node then does not say what they were.
  */
-function keepReason(response: ServerResponse, reasons: WeakMap<ServerResponse, string>): void {
-  const write = response.write;
-  response.write = function (this: ServerResponse, ...args: Parameters<typeof write>) {
-    const isReason = response.hasHeader('content-length') && !response.hasHeader('content-type');
-    if (isReason && !reasons.has(response)) reasons.set(response, Buffer.from(args[0]).toString().slice(0, LONGEST_REASON));
-    return write.apply(this, args);
-  } as typeof write;
+function reasonIn(response: ServerResponse, first: string | Uint8Array | undefined): string | undefined {
+  if (first === undefined || !response.hasHeader('content-length')) return undefined;
+  const part = Buffer.from(first).toString();
+  const type = response.getHeader('content-type');
+  if (type === undefined) return part;
+  const quoted = type === 'application/json' ? JSON_REASON.exec(part)?.[1] : undefined;
+  return quoted === undefined ? undefined : (JSON.parse(quoted) as string);
 }
 
-function reasonFor(response: ServerResponse, kept: string | undefined): string {
+function reasonFor(response: ServerResponse, first: string | Uint8Array | undefined): string {
   const location = response.getHeader('location');
   if (location !== undefined) return `Redirected to ${String(location).split('?')[0]}`;
-  return kept ?? response.statusMessage;
+  return reasonIn(response, first)?.slice(0, LONGEST_REASON) ?? response.statusMessage;
+}
+
+function logAnswer({ request, response }: Exchange, reason: string): void {
+  logError(
+    refusalEntry(reason, {
+      id: crypto.randomUUID(),
+      kind: 'framework',
+      status: response.statusCode,
+      method: String(request.method),
+      path: String(request.url).split('?')[0],
+      phoneId: phoneIdIn(request.headers['x-rmc-phone']),
+      time: new Date()
+    })
+  );
 }
 
 /**
  * Logs each refusal and redirect that SvelteKit or its server answers before the handleError hook runs. Node announces
- * every answer it finishes. An unchanged file (304) is not a refusal.
+ * every request, and closes every answer once, even if the connection broke before all of it was sent. An unchanged file
+ * (304) is not a refusal.
  */
 export function logOtherAnswers(): void {
-  const reasons = new WeakMap<ServerResponse, string>();
-  subscribe('http.server.request.start', message => keepReason((message as Exchange).response, reasons));
-  subscribe('http.server.response.finish', message => {
+  subscribe('http.server.request.start', message => {
     const { request, response } = message as Exchange;
-    const status = response.statusCode;
-    if (status < 300 || status === 304 || logged.has(request)) return;
-    logError(
-      refusalEntry(reasonFor(response, reasons.get(response)), {
-        id: crypto.randomUUID(),
-        kind: 'framework',
-        status,
-        method: String(request.method),
-        path: String(request.url).split('?')[0],
-        phoneId: phoneIdIn(request.headers['x-rmc-phone']),
-        time: new Date()
-      })
-    );
+    const write = response.write;
+    let first: Parameters<typeof write>[0] | undefined;
+    response.write = function (this: ServerResponse, ...args: Parameters<typeof write>) {
+      first ??= args[0];
+      return write.apply(this, args);
+    } as typeof write;
+    response.once('close', () => {
+      const status = response.statusCode;
+      if (status >= 300 && status !== 304 && !logged.has(request)) logAnswer({ request, response }, reasonFor(response, first));
+    });
   });
 }

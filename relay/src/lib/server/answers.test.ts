@@ -1,6 +1,6 @@
 import { once } from 'node:events';
 import { Agent, createServer, request as send, type IncomingMessage, type OutgoingHttpHeaders, type RequestListener } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { connect, type AddressInfo } from 'node:net';
 import * as fc from 'fast-check';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { logOtherAnswers, markLogged } from './answers';
@@ -91,6 +91,45 @@ describe('logOtherAnswers', () => {
     });
     expect(body).toBe('Carol');
     expect(lines).toMatchObject([{ status: 403, message: 'Forbidden' }]);
+  });
+
+  it('keeps the reason SvelteKit gives as JSON to a caller that asks for JSON', async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.string({ unit: 'binary', maxLength: 60 }), async reason => {
+        const { lines } = await ask(withText(403, JSON.stringify({ message: reason }), { 'content-type': 'application/json' }));
+        expect(lines).toMatchObject([{ status: 403, message: Buffer.from(reason).toString() }]);
+      }),
+      { numRuns: 60 }
+    );
+  });
+
+  it('never copies JSON of any other shape', async () => {
+    for (const body of ['{"message":"Carol","phone":"1"}', '{"type":"error","message":"Carol"}', '[{"message":"Carol"}]', ' {"message":"Carol"}', '{"message":["Carol"]}', '{"message":"Carol\\x"}', '{"message":"Carol\n"}', '{"message":"Carol\\u12"}']) {
+      const { lines } = await ask(withText(403, body, { 'content-type': 'application/json' }));
+      expect(lines).toMatchObject([{ status: 403, message: 'Forbidden' }]);
+    }
+    const { lines } = await ask(withText(403, '{"message":"Carol"}', { 'content-type': 'text/html' }));
+    expect(lines).toMatchObject([{ status: 403, message: 'Forbidden' }]);
+  });
+
+  it('logs a refusal whose connection breaks before the caller has the whole answer', async () => {
+    const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    const finished: boolean[] = [];
+    const server = createServer((_, response) => {
+      response.setHeader('content-length', 100);
+      response.writeHead(405);
+      response.write('PUT method not allowed');
+      response.once('close', () => finished.push(response.writableFinished));
+      setImmediate(() => response.destroy());
+    }).listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const socket = connect((server.address() as AddressInfo).port, '127.0.0.1').resume();
+    socket.write('PUT /api/v1/events HTTP/1.1\r\nHost: relay\r\n\r\n');
+    await once(socket, 'close');
+    server.close();
+    await once(server, 'close');
+    expect(finished).toEqual([false]);
+    expect(write.mock.calls.map(([line]) => JSON.parse(String(line)))).toMatchObject([{ status: 405, method: 'PUT', path: '/api/v1/events', message: 'PUT method not allowed' }]);
   });
 
   it('keeps the first 200 characters of a long reason', async () => {
