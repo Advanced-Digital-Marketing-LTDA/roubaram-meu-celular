@@ -1,6 +1,7 @@
+import { matchesGlob } from 'node:path';
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { crashedMutants, mutationTargets } from './changed-files.mjs';
+import { exactPattern, mutationTargets, unscoredMutants } from './changed-files.mjs';
 
 const existing = files => file => files.includes(file);
 
@@ -56,7 +57,19 @@ describe('mutationTargets', () => {
   });
 });
 
-describe('crashedMutants', () => {
+describe('exactPattern', () => {
+  it('matches a route file with parameters in its path, and only that file', () => {
+    const pattern = exactPattern('src/routes/[[lang]]/[id]/[...rest]/+server.ts');
+    expect(matchesGlob('src/routes/[[lang]]/[id]/[...rest]/+server.ts', pattern)).toBe(true);
+    expect(matchesGlob('src/routes/l/i/r/+server.ts', pattern)).toBe(false);
+  });
+
+  it('leaves a path without parameters as it is', () => {
+    expect(exactPattern('src/routes/(app)/+server.ts')).toBe('src/routes/(app)/+server.ts');
+  });
+});
+
+describe('unscoredMutants', () => {
   const mutant = (status, line = 1, column = 1, statusReason) => ({
     mutatorName: 'BooleanLiteral',
     status,
@@ -64,26 +77,28 @@ describe('crashedMutants', () => {
     location: { start: { line, column }, end: { line, column: column + 4 } }
   });
 
-  it('names the place, kind and reason of each mutant whose tests crashed or that did not compile', () => {
+  it('names the place, kind and reason of each mutant that crashed, did not compile or was ignored', () => {
     const report = {
       files: {
         'src/a.ts': { mutants: [mutant('Killed'), mutant('RuntimeError', 12, 3, 'Unhandled rejection')] },
-        'src/b.ts': { mutants: [mutant('CompileError', 4, 9, 'Unexpected token')] }
+        'src/b.ts': { mutants: [mutant('CompileError', 4, 9, 'Unexpected token'), mutant('Ignored', 7, 2, 'Too hard')] }
       }
     };
-    expect(crashedMutants(report)).toEqual([
+    expect(unscoredMutants(report)).toEqual([
       'src/a.ts:12:3 BooleanLiteral RuntimeError: Unhandled rejection',
-      'src/b.ts:4:9 BooleanLiteral CompileError: Unexpected token'
+      'src/b.ts:4:9 BooleanLiteral CompileError: Unexpected token',
+      'src/b.ts:7:2 BooleanLiteral Ignored: Too hard'
     ]);
   });
 
-  it('lists exactly the mutants the score leaves out as errors', async () => {
-    const status = fc.constantFrom('Killed', 'Survived', 'NoCoverage', 'Timeout', 'Ignored', 'RuntimeError', 'CompileError');
+  it('lists every mutant except those the score counts, whatever other status it has', async () => {
+    const scored = ['Killed', 'Timeout', 'Survived', 'NoCoverage'];
+    const status = fc.oneof(fc.constantFrom(...scored, 'Ignored', 'Pending', 'RuntimeError', 'CompileError'), fc.string());
     await fc.assert(
-      fc.property(fc.array(fc.array(status)), files => {
-        const report = { files: Object.fromEntries(files.map((statuses, index) => [`src/${index}.ts`, { mutants: statuses.map(each => mutant(each)) }])) };
-        const errors = files.flat().filter(each => each === 'RuntimeError' || each === 'CompileError');
-        expect(crashedMutants(report)).toHaveLength(errors.length);
+      fc.property(fc.array(status), statuses => {
+        const report = { files: { 'src/a.ts': { mutants: statuses.map((each, index) => mutant(each, index + 1)) } } };
+        const places = unscoredMutants(report).map(entry => entry.split(' ')[0]);
+        expect(places).toEqual(statuses.flatMap((each, index) => (scored.includes(each) ? [] : [`src/a.ts:${index + 1}:1`])));
       })
     );
   });

@@ -34,14 +34,19 @@ export function mutationTargets(changed, exists) {
   return { mutate: [...mutate], uncovered };
 }
 
+/** A pattern that matches one file. Stryker reads each path as a pattern, in which a route's `[id]` would mean one of those letters. */
+export const exactPattern = file => file.replace(/[[\]]/g, '[$&]');
+
+const scored = ['Killed', 'Timeout', 'Survived', 'NoCoverage'];
+
 /**
- * Lists the mutants whose tests crashed or that did not compile. Stryker leaves these out of the score, so without this
- * a run can reach 100% while code goes untested.
+ * Lists the mutants Stryker leaves out of the score: those that crashed, did not compile or were ignored by a comment.
+ * Without this a run can reach 100% while code goes untested.
  */
-export function crashedMutants(report) {
+export function unscoredMutants(report) {
   return Object.entries(report.files).flatMap(([file, { mutants }]) =>
     mutants
-      .filter(({ status }) => status === 'RuntimeError' || status === 'CompileError')
+      .filter(({ status }) => !scored.includes(status))
       .map(({ location, mutatorName, status, statusReason }) => `${file}:${location.start.line}:${location.start.column} ${mutatorName} ${status}: ${statusReason}`)
   );
 }

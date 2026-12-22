@@ -1,12 +1,12 @@
 // Runs Stryker on the relay source files a pull request changes, and on the sources of its changed tests, and fails if
-// any mutant in them survives or crashes, or a changed file is neither mutated nor covered by the E2E suite. With --all it
+// any mutant in them survives or is left out of the score, or a changed file is neither mutated nor covered by the E2E suite. With --all it
 // runs Stryker on every source file instead.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join, matchesGlob } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import config, { unmutated } from '../stryker.config.mjs';
-import { crashedMutants, mutationTargets } from './changed-files.mjs';
+import { exactPattern, mutationTargets, unscoredMutants } from './changed-files.mjs';
 
 // The gate (this script and its Stryker configs) can sit apart from the code it tests: CI runs the base branch's copy, so a
 // pull request cannot weaken the gate that checks it. The code under test is the relay folder the script is started in.
@@ -15,7 +15,7 @@ const relay = process.cwd();
 const stryker = join(relay, 'node_modules', '@stryker-mutator', 'core', 'bin', 'stryker.js');
 if (!existsSync(stryker)) throw new Error(`Stryker was not found at ${stryker}; run this from the relay folder after npm ci`);
 
-/** Runs Stryker and ends the script: with Stryker's own status if it failed, or 1 if any mutant crashed. */
+/** Runs Stryker and ends the script: with Stryker's own status if it failed, or 1 if the score leaves any mutant out. */
 function mutate(...options) {
   const report = join(relay, config.jsonReporter.fileName);
   // An earlier run's report must not be read as this run's.
@@ -23,15 +23,14 @@ function mutate(...options) {
   const run = spawnSync(process.execPath, [stryker, 'run', ...options], { cwd: relay, stdio: 'inherit' });
   if (run.error) throw run.error;
   if (run.signal) throw new Error(`Stryker was stopped by ${run.signal}`);
-  if (run.status !== 0) process.exit(run.status);
-  const crashed = crashedMutants(JSON.parse(readFileSync(report, 'utf8')));
-  if (crashed.length > 0) {
-    console.error(`${crashed.length} mutant(s) crashed, so no test result counts for them:\n${crashed.join('\n')}`);
-    process.exit(1);
-  }
-  process.exit(0);
+  // Stryker can fail before it writes a report, and then its own output says why.
+  if (run.status !== 0 && !existsSync(report)) process.exit(run.status);
+  const unscored = unscoredMutants(JSON.parse(readFileSync(report, 'utf8')));
+  if (unscored.length > 0) console.error(`${unscored.length} mutant(s) crashed or were ignored, so the score leaves them out:\n${unscored.join('\n')}`);
+  process.exit(run.status || (unscored.length > 0 ? 1 : 0));
 }
 
+if (process.argv.length > 3) throw new Error(`Pass one argument, not ${process.argv.length - 2}: ${process.argv.slice(2).join(' ')}`);
 const base = process.argv[2];
 if (base === '--all') mutate(join(gate, 'stryker.config.mjs'));
 if (!base) throw new Error('Pass the base commit or branch to compare against, for example origin/main, or --all');
@@ -55,4 +54,4 @@ if (files.length === 0) {
   process.exit(0);
 }
 console.log(`Mutating ${files.length} changed file(s):\n${files.join('\n')}`);
-mutate(join(gate, 'stryker.changed.config.mjs'), '--mutate', files.join(','));
+mutate(join(gate, 'stryker.changed.config.mjs'), '--mutate', files.map(exactPattern).join(','));
