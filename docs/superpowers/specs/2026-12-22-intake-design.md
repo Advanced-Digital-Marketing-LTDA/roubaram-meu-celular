@@ -9,8 +9,8 @@ Approved by Andrew on Dec 22, 2026.
 A paired phone sends signed requests (RMC-10) to three routes. Each answers `201 {"entryId": 12, "receivedAt": 1766400000000}`.
 
 - `POST /api/v1/positions` with JSON: `time`, `latitude`, `longitude`, `accuracy` in metres and `battery` in percent. The phone sends `null` for an accuracy or battery it cannot read, so the position still counts.
-- `POST /api/v1/events` with JSON: `time`, `name` such as `sim-removed`, and an optional `detail` of up to 200 characters. The relay checks the form of the name and accepts names it does not know, so a newer app never loses evidence.
-- `POST /api/v1/media?kind=photo&time=...` with the file as the body. `kind` is `photo` (JPEG), `video` or `audio` (both MP4). They are in the query because the signature covers it, and it does not cover the `Content-Type` header. The relay checks the first bytes of the file.
+- `POST /api/v1/events` with JSON: `time`, `name` such as `sim-removed`, and an optional `detail` of up to 200 characters. The relay checks the form of the name and accepts names it does not know, so a newer app never loses evidence. For the same reason it stores fields it does not know, in every kind of report.
+- `POST /api/v1/media?kind=photo&time=...` with the file as the body. `kind` is `photo` (JPEG), `video` or `audio` (both MP4). They are in the query because the signature covers it, and it does not cover the `Content-Type` header. The relay checks the first bytes of the file, and refuses a query that repeats a field.
 
 `time` is the phone's clock in milliseconds since 1970. The relay keeps it as sent, however wrong it is.
 
@@ -34,7 +34,7 @@ The database moves to version 2. The relay refuses a version 1 database; none is
 
 ## Errors
 
-No fallbacks. A request that is not valid gets a logged `400` and leaves its number free. One over the limit gets a logged `413`.
+No fallbacks. A request that is not valid gets a logged `400` and leaves its number free. One over the limit gets a logged `413`. SvelteKit and Node refuse some requests before the relay's logging runs, such as one with no content type (`403`).
 
 ## Not here
 

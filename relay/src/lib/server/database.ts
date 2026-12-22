@@ -43,7 +43,7 @@ const SCHEMA = `
     kind TEXT NOT NULL,
     received_at INTEGER NOT NULL,
     phone_time INTEGER NOT NULL,
-    details TEXT
+    details TEXT NOT NULL
   ) STRICT;
   CREATE TABLE media (
     entry_id INTEGER PRIMARY KEY REFERENCES timeline (id),

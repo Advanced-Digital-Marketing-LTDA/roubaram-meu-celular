@@ -62,6 +62,7 @@ Request numbers are whole numbers from 1 that the phone never uses twice. They m
 | `400` | The request number, JSON, data or file is not valid |
 | `401` | Not signed, phone not paired, or the signature does not match |
 | `403` | The pairing code was used, replaced or has expired. As plain text: the content type was missing or wrong; SvelteKit answers that itself, before the relay's error logging |
+| `408` | The whole request did not arrive within 5 minutes. Node answers that itself; the log shows it as an aborted request |
 | `409` | The request was carried out before, or is too old; or the phone is paired already. Sending it again gives the same answer |
 | `413` | The request is over `BODY_SIZE_LIMIT` |
 
@@ -85,9 +86,9 @@ POST /api/v1/media?kind=photo&time=1766400000000
 - `time` is the phone's clock in milliseconds since 1970. The relay keeps it as sent and never refuses a wrong one.
 - `accuracy` is in metres and `battery` in percent. Send `null` for one the phone cannot read.
 - An event `name` is lowercase words joined by hyphens, up to 50 characters. The relay keeps names it does not know, so a newer app never loses evidence. `detail` is optional, up to 200 characters, counted as Kotlin's `String.length` counts them.
-- `kind` is `photo` (JPEG), `video` or `audio` (both MP4). The relay checks the first bytes of the file. `kind` and `time` are in the query because the signature covers it, and it does not cover the content type.
+- `kind` is `photo` (JPEG), `video` or `audio` (both MP4). The relay checks the first bytes of the file, and refuses a query that repeats a field. `kind` and `time` are in the query because the signature covers it, and it does not cover the content type.
 
-Everything goes to one timeline, stamped with the relay's own clock (`receivedAt`) once the whole request has arrived. Entry ids only rise, so they give the order of arrival even if the relay's clock is set back.
+Fields the relay does not know, also in the media query, are stored with the report. Everything goes to one timeline, stamped with the relay's own clock (`receivedAt`) once the whole request has arrived. Entry ids only rise, so they give the order of arrival even if the relay's clock is set back.
 
 ## Database
 

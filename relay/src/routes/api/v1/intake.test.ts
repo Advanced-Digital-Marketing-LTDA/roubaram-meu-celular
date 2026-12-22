@@ -27,7 +27,7 @@ const photo = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
 const routes = [
   { path: '/api/v1/positions', send: sendPosition, body: Buffer.from('{"time":7,"latitude":1,"longitude":2,"accuracy":3,"battery":4}'), stored: { kind: 'position', details: '{"latitude":1,"longitude":2,"accuracy":3,"battery":4}', content: null } },
   { path: '/api/v1/events', send: sendEvent, body: Buffer.from('{"time":7,"name":"sim-removed"}'), stored: { kind: 'event', details: '{"name":"sim-removed","detail":null}', content: null } },
-  { path: '/api/v1/media?kind=photo&time=7', send: sendMedia, body: photo, stored: { kind: 'photo', details: null, content: new Uint8Array(photo) } }
+  { path: '/api/v1/media?kind=photo&time=7', send: sendMedia, body: photo, stored: { kind: 'photo', details: '{}', content: new Uint8Array(photo) } }
 ];
 
 async function post({ path, send, body }: (typeof routes)[number], { number = '1', sent = body as Buffer | ReadableStream } = {}) {

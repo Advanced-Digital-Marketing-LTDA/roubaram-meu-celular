@@ -22,6 +22,8 @@ const jpeg = (rest = 'photo') => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]),
 const mp4 = (rest = 'isom') => Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftyp' + rest)]);
 
 const time = fc.maxSafeInteger();
+/** Fields a newer app may send that this relay does not know. */
+const unknownFields = fc.dictionary(fc.string({ minLength: 1 }).map(key => `new ${key}`), fc.jsonValue()).map(fields => JSON.parse(JSON.stringify(fields)));
 const within = (limit: number) => fc.double({ min: -limit, max: limit, noNaN: true }).map(value => value + 0);
 
 describe('readPosition', () => {
@@ -34,7 +36,8 @@ describe('readPosition', () => {
       longitude: within(180),
       accuracy: fc.option(fc.double({ min: 0, noNaN: true, noDefaultInfinity: true })),
       battery: fc.option(fc.integer({ min: 0, max: 100 }))
-    }), sent => {
+    }), unknownFields, (known, unknown) => {
+      const sent = { ...unknown, ...known };
       const { time: phoneTime, ...details } = JSON.parse(JSON.stringify(sent));
       expect(readPosition(json(sent))).toEqual({ kind: 'position', phoneTime, details });
     }));
@@ -68,8 +71,8 @@ describe('readEvent', () => {
   const word = fc.stringMatching(/^[a-z0-9]{1,8}$/);
 
   it('keeps every well-formed event, also one it does not know', async () => {
-    await fc.assert(fc.property(time, fc.array(word, { minLength: 1, maxLength: 5 }).map(words => words.join('-')), fc.string({ unit: 'binary', minLength: 1, maxLength: 100 }), (phoneTime, name, detail) => {
-      expect(readEvent(json({ time: phoneTime, name, detail }))).toEqual({ kind: 'event', phoneTime, details: { name, detail } });
+    await fc.assert(fc.property(time, fc.array(word, { minLength: 1, maxLength: 5 }).map(words => words.join('-')), fc.string({ unit: 'binary', minLength: 1, maxLength: 100 }), unknownFields, (phoneTime, name, detail, unknown) => {
+      expect(readEvent(json({ ...unknown, time: phoneTime, name, detail }))).toEqual({ kind: 'event', phoneTime, details: { ...unknown, name, detail } });
     }));
   });
 
@@ -104,8 +107,16 @@ describe('readMedia', () => {
 
   it.each([['photo', jpeg()], ['video', mp4()], ['audio', mp4('mp42')]])('keeps a %s with the time from the query', async (kind, content) => {
     await fc.assert(fc.property(time, phoneTime => {
-      expect(readMedia(query(`kind=${kind}&time=${phoneTime}`), content)).toEqual({ kind, phoneTime, details: null, content });
+      expect(readMedia(query(`kind=${kind}&time=${phoneTime}`), content)).toEqual({ kind, phoneTime, details: {}, content });
     }));
+  });
+
+  it('keeps query fields it does not know', () => {
+    expect(readMedia(query('camera=front&kind=photo&time=5&zoom=2'), jpeg()).details).toEqual({ camera: 'front', zoom: '2' });
+  });
+
+  it.each(['kind=photo&time=5&time=6', 'kind=photo&kind=photo&time=5', 'kind=photo&time=5&camera=front&camera=back'])('refuses the query %s, which repeats a field', text => {
+    expect(() => readMedia(query(text), jpeg())).toThrow(refusal(400, 'Media query repeats a field'));
   });
 
   it.each(['time=5', 'kind=&time=5', 'kind=position&time=5', 'kind=toString&time=5'])('refuses the query %s', text => {
@@ -152,9 +163,9 @@ describe('record', () => {
 
   it('keeps a file byte for byte with its entry, and the phone time however wrong it is', async () => {
     await fc.assert(fc.property(fc.uint8Array({ minLength: 1 }), time, (content, phoneTime) => {
-      const { entryId } = record(db, 'p1', { kind: 'photo', phoneTime, details: null, content }, 2);
+      const { entryId } = record(db, 'p1', { kind: 'photo', phoneTime, details: {}, content }, 2);
       const stored = db.prepare('SELECT kind, phone_time, details, content FROM timeline JOIN media ON entry_id = id WHERE id = ?').get(entryId);
-      expect(stored).toMatchObject({ kind: 'photo', phone_time: phoneTime, details: null });
+      expect(stored).toMatchObject({ kind: 'photo', phone_time: phoneTime, details: '{}' });
       expect(Buffer.from(stored?.content as Uint8Array).equals(content)).toBe(true);
     }));
   });
