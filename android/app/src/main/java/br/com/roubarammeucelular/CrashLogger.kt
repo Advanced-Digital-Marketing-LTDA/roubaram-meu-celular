@@ -11,8 +11,13 @@ object CrashLogger {
     fun install() {
         val android = checkNotNull(Thread.getDefaultUncaughtExceptionHandler()) { "Android set no uncaught exception handler" }
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
-            Log.e(TAG, ErrorReport.toJson(Instant.now(), thread.name, error))
+            log(error, thread)
             android.uncaughtException(thread, error)
         }
+    }
+
+    /** Logs an error the app goes on after. */
+    fun log(error: Throwable, thread: Thread = Thread.currentThread()) {
+        Log.e(TAG, ErrorReport.toJson(Instant.now(), thread.name, error))
     }
 }

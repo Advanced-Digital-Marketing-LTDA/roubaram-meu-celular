@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pair_phone">Parear</string>
+    <string name="pair_phone_hint">Aponte a câmera para o QR code da página de pareamento</string>
+    <string name="pair_phone_other_qr">Este não é o QR code da página de pareamento</string>
+    <string name="pair_phone_pairing">Pareando…</string>
+    <string name="pair_phone_done">Celular pareado com %1$s</string>
+    <string name="pair_phone_code_not_valid">Este QR code já foi usado, foi trocado ou venceu. Gere outro na página de pareamento e escaneie.</string>
+    <string name="pair_phone_no_answer">O servidor não respondeu. Verifique a internet, gere outro QR code e escaneie.</string>
+    <string name="pair_phone_not_secure">A conexão segura com o servidor falhou. Verifique a data, a hora e a internet, gere outro QR code e escaneie.</string>
+    <string name="camera_open_settings">Abrir as configurações do app para permitir a câmera</string>
+    <string name="camera_failed">Não foi possível abrir a câmera. Feche outros apps que a usam e abra esta tela de novo.</string>
+    <string name="pair_phone_failed">Não foi possível parear. Gere outro QR code e escaneie.</string>
+    <string name="pair_phone_again">Escanear de novo</string>
+    <string name="error">Erro</string>
+    <string name="sync_camera_permission_needed">O app precisa da câmera para escanear o QR code</string>
+    <string name="sync_grant_camera">Permitir a câmera</string>
+</resources>

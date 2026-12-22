@@ -126,6 +126,7 @@ sealed class Destination : NavKey {
     @Serializable class TimeBlockerEdit(val ruleId: Int = -1) : Destination()
 
     @Serializable object Settings : Destination()
+    @Serializable object Pairing : Destination()
     @Serializable object SettingsOptions : Destination()
     @Serializable object AppearanceSettings : Destination()
     @Serializable object ShortcutSettings : Destination()

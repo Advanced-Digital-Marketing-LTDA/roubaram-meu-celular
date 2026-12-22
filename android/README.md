@@ -32,6 +32,17 @@ Only functionality, property and mutation tests. No test may call 190.
 
 Code that tests can reach without a phone goes in the `core` module, a plain Kotlin library the app depends on.
 
+## Pairing with the relay
+
+Settings → Pair scans the QR code from the relay's `/parear` page. The app makes a P-256 key in Android's Keystore, sends the code and the public key, and keeps the relay's address and the phone id the relay gives. The [relay's README](../relay/README.md) describes the requests.
+
+- The private key never leaves the Keystore, and signs while the phone is locked.
+- Each scan makes a new key. If the relay's answer is lost, scan a new QR code.
+- A paired phone does not pair again, so a thief cannot point it at another relay. To pair it again, clear the app's storage, which the app lock protects when it is on.
+- The pairing and the last request number are in the app's `no_backup` folder: a copy on another phone would have no key. Each number is on the disk before it is used, so none is used twice.
+
+Signed requests to the relay start with RMC-11.
+
 ## Error logging
 
-`CrashLogger` logs every uncaught error to Logcat under tag `RMC` as one JSON line (time, thread, error name, message, causes, stack), then passes it to Android's own handler, which ends the process.
+`CrashLogger` logs every uncaught error to Logcat under tag `RMC` as one JSON line (time, thread, error name, message, causes, stack), then passes it to Android's own handler, which ends the process. Errors the app goes on after, such as a failed pairing, are logged the same way.

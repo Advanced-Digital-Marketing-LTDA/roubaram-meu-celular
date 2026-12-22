@@ -12,3 +12,6 @@ Changes from OwnDroid, starting Dec 21, 2026, by Advanced Digital Marketing LTDA
 - The dialer secret code receiver (`*#*#240113#*#*`) and the "hide app" menu that relied on it removed.
 - The Shizuku provider declares separate read and write permissions; cleartext traffic switched off.
 - Gradle dependency locking turned on, with lock files, and SHA-256 dependency verification in `gradle/verification-metadata.xml`.
+- Pairing with the relay added: a "Pair" screen in the settings (with Brazilian Portuguese texts), a signing key in Android's Keystore, and in `core` the QR code reading, request signing, request numbers, relay client and the steps from scanning to paired. The app now asks for the internet permission.
+- The QR code scanner moved from the settings import screen to `QrScanner`, which both screens use. It logs and shows a camera that cannot be opened, opens the app's settings when the camera permission was refused for good, and tells about each different wrong QR code.
+- Clearing the app's storage also deletes the pairing, and fails when it cannot.

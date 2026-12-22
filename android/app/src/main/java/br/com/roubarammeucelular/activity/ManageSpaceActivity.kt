@@ -14,6 +14,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.core.content.edit
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import br.com.roubarammeucelular.CrashLogger
 import br.com.roubarammeucelular.MyApplication
 import br.com.roubarammeucelular.R
 import br.com.roubarammeucelular.ui.CancelTextButton
@@ -21,6 +22,7 @@ import br.com.roubarammeucelular.ui.ConfirmTextButton
 import br.com.roubarammeucelular.ui.screen.AppLockDialog
 import br.com.roubarammeucelular.ui.theme.OwnDroidTheme
 import br.com.roubarammeucelular.utils.showOperationResultToast
+import java.io.IOException
 import kotlin.system.exitProcess
 
 class ManageSpaceActivity: FragmentActivity() {
@@ -61,6 +63,13 @@ class ManageSpaceActivity: FragmentActivity() {
     }
 
     fun clearStorage() {
+        // First, because a pairing left behind would keep the phone from pairing again.
+        if (!noBackupFilesDir.deleteRecursively()) {
+            CrashLogger.log(IOException("Cannot delete $noBackupFilesDir"))
+            showOperationResultToast(false)
+            finish()
+            return
+        }
         filesDir.deleteRecursively()
         cacheDir.deleteRecursively()
         codeCacheDir.deleteRecursively()

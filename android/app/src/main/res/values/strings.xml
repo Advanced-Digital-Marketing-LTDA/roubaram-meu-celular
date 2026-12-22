@@ -838,4 +838,16 @@
     <string name="enter_confirm_to_deactivate">Please enter "CONFIRM" to continue.</string>
     <string name="delete_app_group">Delete app group</string>
     <string name="delete_app_group_confirmation">Are you sure you want to delete the app group %1$s? This action cannot be undone.</string>
+    <string name="pair_phone">Pair</string>
+    <string name="pair_phone_hint">Point the camera at the QR code on the pairing page</string>
+    <string name="pair_phone_other_qr">This is not the pairing page\'s QR code</string>
+    <string name="pair_phone_pairing">Pairing…</string>
+    <string name="pair_phone_done">Phone paired with %1$s</string>
+    <string name="pair_phone_code_not_valid">This QR code was used, replaced or has expired. Make a new one on the pairing page and scan it.</string>
+    <string name="pair_phone_no_answer">The server did not answer. Check the internet, make a new QR code and scan it.</string>
+    <string name="pair_phone_not_secure">The secure connection to the server failed. Check the date, the time and the internet, make a new QR code and scan it.</string>
+    <string name="camera_open_settings">Open the app\'s settings to allow the camera</string>
+    <string name="camera_failed">The camera could not be opened. Close other apps that use it and open this screen again.</string>
+    <string name="pair_phone_failed">The phone could not be paired. Make a new QR code and scan it.</string>
+    <string name="pair_phone_again">Scan again</string>
 </resources>

@@ -26,6 +26,10 @@ Pairing signs `RMC1-PAIR`, the code and the base64 public key, joined by `\n`.
 
 The phone's clock takes no part, because a thief can change it and a time check would then block the stolen phone's own alerts. Each request carries a number the phone never uses twice. The relay refuses a number it has seen, and one 1,000 or more below the highest it has seen. Requests may arrive out of order inside that window. The number and the request's changes are saved together or not at all.
 
+## On the phone
+
+`core` (plain Kotlin, tested without a phone) reads the QR code, signs, numbers requests and talks to the relay. The `app` module adds the Keystore key and the "Pair" screen, reached from the settings, which uses OwnDroid's QR scanner. The key needs no unlocking to sign, because a stolen phone is locked. Only `https` addresses are read. A paired phone refuses to pair again, for the same reason it cannot change the trusted contact. Scanning and the Keystore key are tested on the spare phone (RMC-41).
+
 ## Records
 
 An owner is known by phone number. Submitting `/parear` again with the same number updates the owner and contact and gives a QR code for another phone. The trusted contact changes only on `/parear`, never from a phone, because a thief holding the unlocked phone could otherwise send the alerts to themselves. Phone numbers are stored in E.164 form and must be typed with `+` and the country code. A WhatsApp number equal to the phone number is stored as none.
