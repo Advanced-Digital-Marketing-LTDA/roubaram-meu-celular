@@ -111,30 +111,16 @@ describe('mutate-changed against a base commit', () => {
     expect(run(base).status).toBe(1);
   });
 
-  it('refuses a changed file that nothing tests', () => {
-    const base = change('src/lib/data.json');
+  it.each([
+    { what: 'refuses a changed file that nothing tests', file: 'src/lib/data.json', status: 1, output: 'stderr', says: 'src/lib/data.json' },
+    { what: 'refuses a changed file whose name Stryker would read as other files', file: 'src/lib/{b,c}.ts', status: 1, output: 'stderr', says: 'Rename src/lib/{b,c}.ts' },
+    { what: "passes when only the gate's own entry script changed", file: 'scripts/mutate-changed.mjs', status: 0, output: 'stdout', says: 'No changed source files to mutate.' }
+  ])('$what, without running Stryker', ({ file, status, output, says }) => {
+    const base = change(file);
     putStryker({ report: reportOf('Killed') });
     const result = run(base);
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain('src/lib/data.json');
-    expect(strykerRan()).toBe(false);
-  });
-
-  it('refuses a changed file whose name Stryker would read as other files', () => {
-    const base = change('src/lib/{b,c}.ts');
-    putStryker({ report: reportOf('Killed') });
-    const result = run(base);
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain('Rename src/lib/{b,c}.ts');
-    expect(strykerRan()).toBe(false);
-  });
-
-  it("passes without running Stryker when only the gate's own entry script changed", () => {
-    const base = change('scripts/mutate-changed.mjs');
-    putStryker({ report: reportOf('Killed') });
-    const result = run(base);
-    expect(result.status).toBe(0);
-    expect(result.stdout).toContain('No changed source files to mutate.');
+    expect(result.status).toBe(status);
+    expect(result[output]).toContain(says);
     expect(strykerRan()).toBe(false);
   });
 
