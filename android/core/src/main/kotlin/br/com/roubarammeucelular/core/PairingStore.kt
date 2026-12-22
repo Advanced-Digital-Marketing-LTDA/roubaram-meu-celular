@@ -47,7 +47,11 @@ class PairingStore(folder: File) {
         return number
     }
 
-    private fun writeNumber(number: Long) = write(numberFile, ByteBuffer.allocate(Long.SIZE_BYTES).putLong(number).array())
+    private fun writeNumber(number: Long) {
+        val bytes = ByteArray(Long.SIZE_BYTES)
+        ByteBuffer.wrap(bytes).putLong(number)
+        write(numberFile, bytes)
+    }
 
     /** Returns once the bytes have reached the disk. */
     private fun write(file: File, bytes: ByteArray) = RandomAccessFile(file, "rwd").use {

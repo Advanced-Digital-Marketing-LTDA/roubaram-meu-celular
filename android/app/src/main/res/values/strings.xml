@@ -846,6 +846,7 @@
     <string name="pair_phone_code_not_valid">This QR code was used, replaced or has expired. Make a new one on the pairing page and scan it.</string>
     <string name="pair_phone_no_answer">The server did not answer. Check the internet, make a new QR code and scan it.</string>
     <string name="pair_phone_not_secure">The secure connection to the server failed. Check the date, the time and the internet, make a new QR code and scan it.</string>
+    <string name="camera_open_settings">Open the app\'s settings to allow the camera</string>
     <string name="camera_failed">The camera could not be opened. Close other apps that use it and open this screen again.</string>
     <string name="pair_phone_failed">The phone could not be paired. Make a new QR code and scan it.</string>
     <string name="pair_phone_again">Scan again</string>

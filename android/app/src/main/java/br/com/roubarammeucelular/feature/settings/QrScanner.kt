@@ -32,8 +32,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
@@ -56,21 +60,23 @@ fun <T : Any> QrScanner(
     var hasCameraPermission by remember {
         mutableStateOf(context.hasCamera())
     }
+    val activity = LocalActivity.current
+    // Android stops asking after the permission is refused for good; only the app's settings can grant it then.
+    var refusedForGood by remember { mutableStateOf(false) }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { granted -> hasCameraPermission = granted }
-    // Android stops asking after the permission is refused for good; only the app's settings can grant it then.
+    ) { granted ->
+        hasCameraPermission = granted
+        refusedForGood = !granted && activity?.shouldShowRequestPermissionRationale(Manifest.permission.CAMERA) == false
+    }
     val settingsLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { hasCameraPermission = context.hasCamera() }
-    val activity = LocalActivity.current
-    var asked by remember { mutableStateOf(false) }
     var cameraFailed by remember { mutableStateOf(false) }
     var invalidQrShown by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         if (!hasCameraPermission) {
-            asked = true
             permissionLauncher.launch(Manifest.permission.CAMERA)
         }
     }
@@ -83,11 +89,13 @@ fun <T : Any> QrScanner(
             onCameraState = { failed -> cameraFailed = failed }
         )
         Spacer(Modifier.height(12.dp))
-        if (cameraFailed) {
-            Text(stringResource(R.string.camera_failed), color = MaterialTheme.colorScheme.error)
-        } else {
-            Text(stringResource(hint), style = MaterialTheme.typography.bodyMedium)
-        }
+        // One text for both, because a screen reader announces a text that changes.
+        Text(
+            stringResource(if (cameraFailed) R.string.camera_failed else hint),
+            Modifier.semantics { liveRegion = LiveRegionMode.Assertive },
+            color = if (cameraFailed) MaterialTheme.colorScheme.error else Color.Unspecified,
+            style = MaterialTheme.typography.bodyMedium
+        )
     } else {
         Spacer(Modifier.height(24.dp))
         Text(
@@ -96,16 +104,15 @@ fun <T : Any> QrScanner(
         )
         Spacer(Modifier.height(12.dp))
         Button({
-            if (asked && activity?.shouldShowRequestPermissionRationale(Manifest.permission.CAMERA) == false) {
+            if (refusedForGood) {
                 settingsLauncher.launch(
                     Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
                 )
             } else {
-                asked = true
                 permissionLauncher.launch(Manifest.permission.CAMERA)
             }
         }) {
-            Text(stringResource(R.string.sync_grant_camera))
+            Text(stringResource(if (refusedForGood) R.string.camera_open_settings else R.string.sync_grant_camera))
         }
     }
 

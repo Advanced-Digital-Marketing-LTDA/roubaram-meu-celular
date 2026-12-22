@@ -16,8 +16,13 @@ interface PhoneKey {
 
 private fun PhoneKey.signLines(vararg lines: Any): String = Base64.encode(sign(lines.joinToString("\n").encodeToByteArray()))
 
-private fun sha256Hex(data: ByteArray): String =
-    MessageDigest.getInstance("SHA-256").digest(data).toHexString()
+private fun sha256Hex(data: ByteArray): String {
+    val hash = ByteArray(32)
+    val sha256 = MessageDigest.getInstance("SHA-256")
+    sha256.update(data)
+    sha256.digest(hash, 0, hash.size)
+    return hash.toHexString()
+}
 
 /** The body that asks the relay to pair the phone holding [key]. */
 fun pairingBody(code: String, key: PhoneKey): ByteArray {

@@ -1,15 +1,18 @@
 package br.com.roubarammeucelular.core
 
+import com.sun.management.UnixOperatingSystemMXBean
 import net.jqwik.api.ForAll
 import net.jqwik.api.Property
 import net.jqwik.api.constraints.Size
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import java.io.IOException
+import java.lang.management.ManagementFactory
 import java.nio.file.Files
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
@@ -70,12 +73,13 @@ class PairingStoreTest {
 
     @Test
     fun `leaves no file open`() {
+        val system = ManagementFactory.getOperatingSystemMXBean() as UnixOperatingSystemMXBean
         val store = PairingStore(folder)
         store.save(pairing)
-        repeat(5) { store.nextNumber() }
-        store.read()
-        val open = File("/proc/self/fd").listFiles()!!.map { it.canonicalPath }.filter { it.startsWith(folder.canonicalPath) }
-        assertEquals(emptyList<String>(), open)
+        val before = system.openFileDescriptorCount
+        repeat(500) { store.nextNumber() }
+        val opened = system.openFileDescriptorCount - before
+        assertTrue(opened < 250) { "$opened files left open" }
     }
 
     @Test

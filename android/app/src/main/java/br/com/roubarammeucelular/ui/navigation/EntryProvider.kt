@@ -776,7 +776,7 @@ fun myEntryProvider(
         SettingsScreen(viewModel(factory = container.viewModelFactory), ::navigate, ::navigateUp)
     }
     myEntry<Destination.Pairing> {
-        PairingScreen(container.pairingFlow, ::navigateUp)
+        PairingScreen(container.pairingFlow, container.pairingState, ::navigateUp)
     }
     myEntry<Destination.SettingsOptions>(
         metadata = navParentKey<Destination.Settings>()

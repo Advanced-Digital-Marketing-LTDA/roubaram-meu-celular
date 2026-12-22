@@ -14,8 +14,6 @@ java {
 kotlin {
     compilerOptions {
         jvmTarget = JvmTarget.JVM_11
-        // Leaves out the null checks Kotlin adds around Java calls, which no test can reach.
-        freeCompilerArgs.add("-Xno-call-assertions")
     }
 }
 

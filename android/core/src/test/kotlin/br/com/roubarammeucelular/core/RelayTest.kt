@@ -134,6 +134,38 @@ class RelayTest {
     }
 
     @Test
+    fun `a refusal that stops halfway is still a refusal`() {
+        ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { relay ->
+            val answering = thread {
+                relay.accept().use {
+                    it.getInputStream().read()
+                    it.getOutputStream().write("HTTP/1.1 403 Forbidden\r\nContent-Length: 100\r\n\r\nhalf".encodeToByteArray())
+                    it.getInputStream().readAllBytes()
+                }
+            }
+            val refusal = assertThrows(RelayRefusal::class.java) {
+                RelayClient(timeoutMs = 300).pair(PairingLink("http://127.0.0.1:${relay.localPort}", "the-code"), TestKey())
+            }
+            assertEquals(403, refusal.status)
+            assertInstanceOf(IOException::class.java, refusal.cause)
+            answering.join()
+        }
+    }
+
+    @Test
+    fun `a pairing it could not save can be made again`() {
+        val store = PairingStore(folder)
+        val pairing = PhonePairing(store, ::TestKey)
+        val inTheWay = folder.resolve("pairing.json.new").apply { mkdirs() }
+        val error = assertThrows(IOException::class.java) { pairing.pair(link) }
+        assertEquals(PairingFailure.OTHER, PairingFailure.of(error))
+        assertNull(store.read())
+        inTheWay.delete()
+        assertEquals(pairing.pair(link), store.read())
+        assertEquals(2, received.map { it.publicKey }.toSet().size)
+    }
+
+    @Test
     fun `keeps only the start of a long refusal`() {
         status = 502
         answer = "x".repeat(100_000)
@@ -167,7 +199,7 @@ class RelayTest {
 
     @Test
     fun `refuses an answer without a phone id`() {
-        for (other in listOf("{}", """{"phoneId":7}""", """{"phoneId":"$phoneId "}""", "[]", "<html>", "")) {
+        for (other in listOf("{}", """{"phoneId":7}""", """{"phoneId":"$phoneId "}""", """{"phoneId":"${"-".repeat(36)}"}""", "[]", "<html>", "")) {
             answer = other
             val error = assertThrows(IllegalArgumentException::class.java, { RelayClient().pair(link, TestKey()) }, other)
             assertEquals(PairingFailure.OTHER, PairingFailure.of(error))
