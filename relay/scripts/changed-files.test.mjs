@@ -1,7 +1,7 @@
 import { matchesGlob } from 'node:path';
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { exactPattern, mutationTargets, unscoredMutants } from './changed-files.mjs';
+import { exactPattern, gateOutcome, mutationTargets, unscoredMutants } from './changed-files.mjs';
 
 const existing = files => file => files.includes(file);
 
@@ -101,5 +101,46 @@ describe('unscoredMutants', () => {
         expect(places).toEqual(statuses.flatMap((each, index) => (scored.includes(each) ? [] : [`src/a.ts:${index + 1}:1`])));
       })
     );
+  });
+});
+
+describe('gateOutcome', () => {
+  const reportOf = (...statuses) =>
+    JSON.stringify({ files: { 'src/a.ts': { mutants: statuses.map(status => ({ mutatorName: 'BooleanLiteral', status, statusReason: 'why', location: { start: { line: 3, column: 5 } } })) } } });
+
+  it('passes without a message when Stryker passed and the score counts every mutant', () => {
+    expect(gateOutcome(0, reportOf('Killed', 'Timeout'))).toEqual({ status: 0 });
+  });
+
+  it("keeps Stryker's own failure", () => {
+    expect(gateOutcome(3, reportOf('Survived'))).toEqual({ status: 3 });
+  });
+
+  it.each([
+    [0, 1],
+    [3, 3]
+  ])('names each mutant the score leaves out when Stryker ended with %i, and ends with %i', (stryker, status) => {
+    expect(gateOutcome(stryker, reportOf('RuntimeError', 'Killed', 'Ignored'))).toEqual({
+      status,
+      message: '2 mutant(s) crashed or were ignored, so the score leaves them out:\nsrc/a.ts:3:5 BooleanLiteral RuntimeError: why\nsrc/a.ts:3:5 BooleanLiteral Ignored: why'
+    });
+  });
+
+  it.each([
+    [0, 1],
+    [3, 3]
+  ])('says so when Stryker ended with %i and wrote no report, and ends with %i', (stryker, status) => {
+    expect(gateOutcome(stryker, undefined)).toEqual({ status, message: `Stryker ended with status ${stryker} and wrote no report` });
+  });
+
+  it.each([
+    [0, 1],
+    [3, 3]
+  ])('says why a broken report cannot be read when Stryker ended with %i, and ends with %i', (stryker, status) => {
+    for (const broken of ['{"files":', '{}']) {
+      const outcome = gateOutcome(stryker, broken);
+      expect(outcome.status).toBe(status);
+      expect(outcome.message).toMatch(new RegExp(`^Stryker ended with status ${stryker} and its report cannot be read: \\w*Error: .`));
+    }
   });
 });

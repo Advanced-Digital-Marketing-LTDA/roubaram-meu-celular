@@ -37,7 +37,7 @@ export function mutationTargets(changed, exists) {
 /** A pattern that matches one file. Stryker reads each path as a pattern, in which a route's `[id]` would mean one of those letters. */
 export const exactPattern = file => file.replace(/[[\]]/g, '[$&]');
 
-const scored = ['Killed', 'Timeout', 'Survived', 'NoCoverage'];
+const scored = new Set(['Killed', 'Timeout', 'Survived', 'NoCoverage']);
 
 /**
  * Lists the mutants Stryker leaves out of the score: those that crashed, did not compile or were ignored by a comment.
@@ -46,7 +46,24 @@ const scored = ['Killed', 'Timeout', 'Survived', 'NoCoverage'];
 export function unscoredMutants(report) {
   return Object.entries(report.files).flatMap(([file, { mutants }]) =>
     mutants
-      .filter(({ status }) => !scored.includes(status))
+      .filter(({ status }) => !scored.has(status))
       .map(({ location, mutatorName, status, statusReason }) => `${file}:${location.start.line}:${location.start.column} ${mutatorName} ${status}: ${statusReason}`)
   );
+}
+
+/**
+ * Decides how the gate ends once Stryker has: `report` is the text of Stryker's report, or undefined if it wrote none.
+ * Stryker's own failure stands, and a pass also needs a report in which the score counts every mutant.
+ */
+export function gateOutcome(status, report) {
+  const failed = status || 1;
+  if (report === undefined) return { status: failed, message: `Stryker ended with status ${status} and wrote no report` };
+  let unscored;
+  try {
+    unscored = unscoredMutants(JSON.parse(report));
+  } catch (error) {
+    return { status: failed, message: `Stryker ended with status ${status} and its report cannot be read: ${error}` };
+  }
+  if (unscored.length === 0) return { status };
+  return { status: failed, message: `${unscored.length} mutant(s) crashed or were ignored, so the score leaves them out:\n${unscored.join('\n')}` };
 }

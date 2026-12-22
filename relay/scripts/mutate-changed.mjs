@@ -6,7 +6,7 @@ import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join, matchesGlob } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import config, { unmutated } from '../stryker.config.mjs';
-import { exactPattern, mutationTargets, unscoredMutants } from './changed-files.mjs';
+import { exactPattern, gateOutcome, mutationTargets } from './changed-files.mjs';
 
 // The gate (this script and its Stryker configs) can sit apart from the code it tests: CI runs the base branch's copy, so a
 // pull request cannot weaken the gate that checks it. The code under test is the relay folder the script is started in.
@@ -15,7 +15,7 @@ const relay = process.cwd();
 const stryker = join(relay, 'node_modules', '@stryker-mutator', 'core', 'bin', 'stryker.js');
 if (!existsSync(stryker)) throw new Error(`Stryker was not found at ${stryker}; run this from the relay folder after npm ci`);
 
-/** Runs Stryker and ends the script: with Stryker's own status if it failed, or 1 if the score leaves any mutant out. */
+/** Runs Stryker and ends the script as `gateOutcome` decides. */
 function mutate(...options) {
   const report = join(relay, config.jsonReporter.fileName);
   // An earlier run's report must not be read as this run's.
@@ -23,11 +23,9 @@ function mutate(...options) {
   const run = spawnSync(process.execPath, [stryker, 'run', ...options], { cwd: relay, stdio: 'inherit' });
   if (run.error) throw run.error;
   if (run.signal) throw new Error(`Stryker was stopped by ${run.signal}`);
-  // Stryker can fail before it writes a report, and then its own output says why.
-  if (run.status !== 0 && !existsSync(report)) process.exit(run.status);
-  const unscored = unscoredMutants(JSON.parse(readFileSync(report, 'utf8')));
-  if (unscored.length > 0) console.error(`${unscored.length} mutant(s) crashed or were ignored, so the score leaves them out:\n${unscored.join('\n')}`);
-  process.exit(run.status || (unscored.length > 0 ? 1 : 0));
+  const { status, message } = gateOutcome(run.status, existsSync(report) ? readFileSync(report, 'utf8') : undefined);
+  if (message !== undefined) console.error(message);
+  process.exit(status);
 }
 
 if (process.argv.length > 3) throw new Error(`Pass one argument, not ${process.argv.length - 2}: ${process.argv.slice(2).join(' ')}`);

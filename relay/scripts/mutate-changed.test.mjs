@@ -1,11 +1,12 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 const script = fileURLToPath(new URL('mutate-changed.mjs', import.meta.url));
+const gate = dirname(dirname(script));
 const mutant = status => ({ mutatorName: 'BooleanLiteral', status, statusReason: 'the reason', location: { start: { line: 3, column: 5 } } });
 const reportOf = (...statuses) => ({ files: { 'src/a.ts': { mutants: statuses.map(mutant) } } });
 
@@ -25,6 +26,8 @@ function putStryker({ report, status = 0 }) {
   );
 }
 
+const strykerRan = () => existsSync(join(relay, 'arguments.json'));
+const strykerArguments = () => JSON.parse(readFileSync(join(relay, 'arguments.json'), 'utf8'));
 const run = (...options) => spawnSync(process.execPath, [script, ...options], { cwd: relay, encoding: 'utf8' });
 
 function git(...options) {
@@ -45,6 +48,7 @@ describe('mutate-changed --all', () => {
   it('passes when every mutant was killed', () => {
     putStryker({ report: reportOf('Killed', 'Killed') });
     expect(run('--all').status).toBe(0);
+    expect(strykerArguments()).toEqual(['run', join(gate, 'stryker.config.mjs')]);
   });
 
   it.each(['RuntimeError', 'CompileError', 'Ignored'])('fails and names the mutant when Stryker passes with one that ended as %s', status => {
@@ -63,43 +67,74 @@ describe('mutate-changed --all', () => {
 
   it("keeps Stryker's own failure when it stopped before writing a report", () => {
     putStryker({ status: 3 });
-    expect(run('--all').status).toBe(3);
+    const result = run('--all');
+    expect(result.status).toBe(3);
+    expect(result.stderr).toContain('Stryker ended with status 3 and wrote no report');
   });
 
   it("fails when Stryker passes without a report, instead of reading an earlier run's", () => {
     put('reports/mutation/mutation.json', JSON.stringify(reportOf('Killed')));
     putStryker({});
-    expect(run('--all').status).toBe(1);
+    const result = run('--all');
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('Stryker ended with status 0 and wrote no report');
   });
 
   it('refuses extra arguments instead of ignoring them', () => {
     putStryker({ report: reportOf('Killed') });
     expect(run('--all', '--mutate', 'src/a.ts').status).toBe(1);
-    expect(existsSync(join(relay, 'arguments.json'))).toBe(false);
+    expect(strykerRan()).toBe(false);
   });
 });
 
 describe('mutate-changed against a base commit', () => {
-  function changeRoute() {
+  function change(file) {
     git('init', '-q');
     git('commit', '-q', '--allow-empty', '-m', 'base');
     const base = git('rev-parse', 'HEAD');
-    put('src/routes/[id]/+server.ts', 'export const a = true;\n');
-    git('add', 'src');
+    put(file, 'export const a = true;\n');
+    git('add', file);
     git('commit', '-q', '-m', 'change');
     return base;
   }
 
   it('hands Stryker the changed route as a pattern that matches it', () => {
-    const base = changeRoute();
+    const base = change('src/routes/[id]/+server.ts');
     putStryker({ report: reportOf('Killed') });
     expect(run(base).status).toBe(0);
-    expect(JSON.parse(readFileSync(join(relay, 'arguments.json'), 'utf8')).slice(-2)).toEqual(['--mutate', 'src/routes/[[]id[]]/+server.ts']);
+    expect(strykerArguments()).toEqual(['run', join(gate, 'stryker.changed.config.mjs'), '--mutate', 'src/routes/[[]id[]]/+server.ts']);
   });
 
   it('fails when a mutant of a changed file crashed', () => {
-    const base = changeRoute();
+    const base = change('src/a.ts');
     putStryker({ report: reportOf('RuntimeError') });
     expect(run(base).status).toBe(1);
+  });
+
+  it('refuses a changed file that nothing tests', () => {
+    const base = change('src/lib/data.json');
+    putStryker({ report: reportOf('Killed') });
+    const result = run(base);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('src/lib/data.json');
+    expect(strykerRan()).toBe(false);
+  });
+
+  it("passes without running Stryker when only the gate's own entry script changed", () => {
+    const base = change('scripts/mutate-changed.mjs');
+    putStryker({ report: reportOf('Killed') });
+    const result = run(base);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('No changed source files to mutate.');
+    expect(strykerRan()).toBe(false);
+  });
+
+  it('refuses a base that git would read as an option', () => {
+    change('src/a.ts');
+    putStryker({ report: reportOf('Killed') });
+    const result = run('--output=leak');
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('Not a branch or commit name: "--output=leak"');
+    expect(readdirSync(relay).filter(name => name.startsWith('leak'))).toEqual([]);
   });
 });
