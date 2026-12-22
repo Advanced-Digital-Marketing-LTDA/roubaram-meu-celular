@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { dataDir } from './settings.js';
 
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 const SCHEMA = `
   CREATE TABLE owners (
     id TEXT PRIMARY KEY,
@@ -37,6 +37,18 @@ const SCHEMA = `
     number INTEGER NOT NULL,
     PRIMARY KEY (phone_id, number)
   ) STRICT, WITHOUT ROWID;
+  CREATE TABLE timeline (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    phone_id TEXT NOT NULL REFERENCES phones (id),
+    kind TEXT NOT NULL,
+    received_at INTEGER NOT NULL,
+    phone_time INTEGER NOT NULL,
+    details TEXT NOT NULL
+  ) STRICT;
+  CREATE TABLE media (
+    entry_id INTEGER PRIMARY KEY REFERENCES timeline (id),
+    content BLOB NOT NULL
+  ) STRICT;
   PRAGMA user_version = ${SCHEMA_VERSION};
 `;
 

@@ -44,11 +44,11 @@ describe('openDatabase', () => {
 
   it('refuses a database written by another version of the relay, and closes it', () => {
     const db = open();
-    db.exec('PRAGMA user_version = 2');
+    db.exec('PRAGMA user_version = 1');
     db.close();
     const close = vi.spyOn(DatabaseSync.prototype, 'close');
     onTestFinished(() => close.mockRestore());
-    expect(() => openDatabase(dir)).toThrow('version 2');
+    expect(() => openDatabase(dir)).toThrow('version 1');
     expect(close).toHaveBeenCalledOnce();
   });
 
