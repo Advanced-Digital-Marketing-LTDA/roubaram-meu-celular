@@ -11,7 +11,9 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.Timeout
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import java.io.IOException
@@ -20,27 +22,37 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.SocketTimeoutException
+import java.net.URLConnection
 import java.util.Base64
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
+@Timeout(10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class RelayTest {
-    private class Received(val method: String, val path: String, val contentType: String?, val body: String)
+    private class Received(val method: String, val path: String, val contentType: String?, val accept: String?, val body: String) {
+        val publicKey get() = Json.parseToJsonElement(body).jsonObject.getValue("publicKey").jsonPrimitive.content
+    }
 
     @TempDir
     lateinit var folder: File
 
     private val phoneId = "7f9f7a40-d27d-49c3-a613-84719b118924"
     private val received = CopyOnWriteArrayList<Received>()
+    private var held = CountDownLatch(0)
     private var status = 201
     private var answer = """{"phoneId":"$phoneId"}"""
     private val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0).apply {
+        executor = Executors.newCachedThreadPool()
         createContext("/") { exchange ->
             received += Received(
                 exchange.requestMethod, exchange.requestURI.toString(),
-                exchange.requestHeaders.getFirst("Content-Type"), exchange.requestBody.readBytes().decodeToString()
+                exchange.requestHeaders.getFirst("Content-Type"), exchange.requestHeaders.getFirst("Accept"),
+                exchange.requestBody.readBytes().decodeToString()
             )
+            held.await()
             exchange.responseHeaders.add("Location", "/elsewhere")
             exchange.sendResponseHeaders(status, answer.length.toLong())
             exchange.responseBody.use { it.write(answer.toByteArray()) }
@@ -65,20 +77,36 @@ class RelayTest {
         assertEquals("POST", request.method)
         assertEquals("/api/v1/pair", request.path)
         assertEquals("application/json", request.contentType)
-        val body = Json.parseToJsonElement(request.body).jsonObject
-        assertEquals("the-code", body["code"]!!.jsonPrimitive.content)
-        assertArrayEquals(key.publicKey, Base64.getDecoder().decode(body["publicKey"]!!.jsonPrimitive.content))
+        // The relay answers with a page instead of its log id when nothing else is asked for.
+        assertEquals("application/json", request.accept)
+        assertEquals("the-code", Json.parseToJsonElement(request.body).jsonObject["code"]!!.jsonPrimitive.content)
+        assertArrayEquals(key.publicKey, Base64.getDecoder().decode(request.publicKey))
     }
 
     @Test
     fun `makes a new key for each try`() {
-        var keys = 0
-        val pairing = PhonePairing(PairingStore(folder), { keys++; TestKey() })
+        val pairing = PhonePairing(PairingStore(folder), ::TestKey)
         status = 403
         assertThrows(RelayRefusal::class.java) { pairing.pair(link) }
         status = 201
         pairing.pair(link)
-        assertEquals(2, keys)
+        assertEquals(2, received.map { it.publicKey }.toSet().size)
+    }
+
+    @Test
+    fun `two tries at once make one key and one pairing`() {
+        held = CountDownLatch(1)
+        val keys = AtomicInteger()
+        val pairing = PhonePairing(PairingStore(folder), { keys.incrementAndGet(); TestKey() })
+        val results = CopyOnWriteArrayList<Result<Pairing>>()
+        val tries = List(2) { thread { results += runCatching { pairing.pair(link) } } }
+        while (received.isEmpty() || tries.none { it.state == Thread.State.BLOCKED } && received.size < 2) Thread.sleep(5)
+        held.countDown()
+        tries.forEach { it.join() }
+        assertEquals(1, keys.get())
+        assertEquals(1, received.size)
+        assertEquals(1, results.count { it.isSuccess })
+        assertInstanceOf(IllegalStateException::class.java, results.single { it.isFailure }.exceptionOrNull())
     }
 
     @Test
@@ -103,6 +131,28 @@ class RelayTest {
         assertEquals("""The relay answered 403: {"message":"Pairing code is not valid"}""", refusal.message)
         assertNull(store.read())
         assertEquals(PairingFailure.CODE_NOT_VALID, PairingFailure.of(refusal))
+    }
+
+    @Test
+    fun `keeps only the start of a long refusal`() {
+        status = 502
+        answer = "x".repeat(100_000)
+        val refusal = assertThrows(RelayRefusal::class.java) { RelayClient().pair(link, TestKey()) }
+        assertEquals("The relay answered 502: " + "x".repeat(500), refusal.message)
+    }
+
+    @Test
+    fun `tells a failed secure connection apart`() {
+        val error = assertThrows(NoAnswer::class.java) { RelayClient().pair(link.copy(origin = link.origin.replace("http:", "https:")), TestKey()) }
+        assertEquals(PairingFailure.NOT_SECURE, PairingFailure.of(error))
+    }
+
+    @Test
+    fun `waits up to a minute unless told otherwise`() {
+        lateinit var used: URLConnection
+        RelayClient(open = { url -> url.openConnection().also { used = it } }).pair(link, TestKey())
+        assertTrue(used.connectTimeout in 1..60_000)
+        assertTrue(used.readTimeout in 1..60_000)
     }
 
     @Test

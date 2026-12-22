@@ -6,7 +6,6 @@ import kotlinx.serialization.json.jsonPrimitive
 import net.jqwik.api.ForAll
 import net.jqwik.api.Property
 import net.jqwik.api.constraints.LongRange
-import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -22,7 +21,8 @@ class SigningTest {
         assertEquals(setOf("code", "publicKey", "signature"), body.keys)
         assertEquals("the-code", body["code"])
         val publicKey = body.getValue("publicKey")
-        assertArrayEquals(key.publicKey, Base64.getDecoder().decode(publicKey))
+        // The relay refuses the key in any other spelling, such as without the padding.
+        assertEquals(Base64.getEncoder().encodeToString(key.publicKey), publicKey)
         assertTrue(key.signed("RMC1-PAIR\nthe-code\n$publicKey", Base64.getDecoder().decode(body["signature"])))
     }
 

@@ -1,6 +1,12 @@
 package br.com.roubarammeucelular.feature.settings
 
 import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
@@ -35,10 +41,11 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import br.com.roubarammeucelular.CrashLogger
 import br.com.roubarammeucelular.R
 import br.com.roubarammeucelular.ui.ConfirmTextButton
+import java.io.IOException
 import java.util.concurrent.Executors
 
 /**
- * Asks for the camera and scans until [decode] gives a result. A QR code it gives null for shows the [invalid] text, once.
+ * Asks for the camera and scans until [decode] gives a result. A QR code it gives null for shows the [invalid] text.
  * [onResult] is called once, off the main thread.
  */
 @Composable
@@ -47,18 +54,23 @@ fun <T : Any> QrScanner(
 ) {
     val context = LocalContext.current
     var hasCameraPermission by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
-                    android.content.pm.PackageManager.PERMISSION_GRANTED
-        )
+        mutableStateOf(context.hasCamera())
     }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted -> hasCameraPermission = granted }
+    // Android stops asking after the permission is refused for good; only the app's settings can grant it then.
+    val settingsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { hasCameraPermission = context.hasCamera() }
+    val activity = LocalActivity.current
+    var asked by remember { mutableStateOf(false) }
+    var cameraFailed by remember { mutableStateOf(false) }
     var invalidQrShown by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         if (!hasCameraPermission) {
+            asked = true
             permissionLauncher.launch(Manifest.permission.CAMERA)
         }
     }
@@ -67,13 +79,15 @@ fun <T : Any> QrScanner(
         CameraScanner(
             decode = decode,
             onResult = onResult,
-            onInvalid = { invalidQrShown = true }
+            onInvalid = { invalidQrShown = true },
+            onCameraState = { failed -> cameraFailed = failed }
         )
         Spacer(Modifier.height(12.dp))
-        Text(
-            stringResource(hint),
-            style = MaterialTheme.typography.bodyMedium
-        )
+        if (cameraFailed) {
+            Text(stringResource(R.string.camera_failed), color = MaterialTheme.colorScheme.error)
+        } else {
+            Text(stringResource(hint), style = MaterialTheme.typography.bodyMedium)
+        }
     } else {
         Spacer(Modifier.height(24.dp))
         Text(
@@ -81,7 +95,16 @@ fun <T : Any> QrScanner(
             style = MaterialTheme.typography.bodyMedium
         )
         Spacer(Modifier.height(12.dp))
-        Button({ permissionLauncher.launch(Manifest.permission.CAMERA) }) {
+        Button({
+            if (asked && activity?.shouldShowRequestPermissionRationale(Manifest.permission.CAMERA) == false) {
+                settingsLauncher.launch(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+                )
+            } else {
+                asked = true
+                permissionLauncher.launch(Manifest.permission.CAMERA)
+            }
+        }) {
             Text(stringResource(R.string.sync_grant_camera))
         }
     }
@@ -98,18 +121,22 @@ fun <T : Any> QrScanner(
     }
 }
 
+private fun Context.hasCamera() =
+    ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+
 @Composable
 private fun <T : Any> CameraScanner(
     decode: (ByteArray) -> T?,
     onResult: (T) -> Unit,
-    onInvalid: () -> Unit
+    onInvalid: () -> Unit,
+    onCameraState: (failed: Boolean) -> Unit
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val executor = remember { Executors.newSingleThreadExecutor() }
     val cameraProviderState = remember { mutableStateOf<ProcessCameraProvider?>(null) }
     var scanning by remember { mutableStateOf(true) }
-    // Notify about a foreign/invalid QR at most once per scanning session
-    var invalidNotified by remember { mutableStateOf(false) }
+    // The last foreign/invalid QR, to notify about each only once while it stays in view
+    var lastInvalid by remember { mutableStateOf<ByteArray?>(null) }
     // Set when the composable is disposed before the camera finished binding
     val disposed = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
 
@@ -126,12 +153,10 @@ private fun <T : Any> CameraScanner(
             val previewView = PreviewView(ctx)
             val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
             cameraProviderFuture.addListener({
-                val cameraProvider = cameraProviderFuture.get()
                 if (disposed.get()) {
                     // Composable left while camera was starting; don't leak the binding
                     return@addListener
                 }
-                cameraProviderState.value = cameraProvider
                 val preview = Preview.Builder().build().also {
                     it.surfaceProvider = previewView.surfaceProvider
                 }
@@ -147,8 +172,8 @@ private fun <T : Any> CameraScanner(
                                 if (result != null) {
                                     scanning = false
                                     onResult(result)
-                                } else if (!invalidNotified) {
-                                    invalidNotified = true
+                                } else if (!bytes.contentEquals(lastInvalid)) {
+                                    lastInvalid = bytes
                                     onInvalid()
                                 }
                             }
@@ -156,13 +181,20 @@ private fun <T : Any> CameraScanner(
                     }
                 }
                 try {
+                    val cameraProvider = cameraProviderFuture.get()
+                    cameraProviderState.value = cameraProvider
                     cameraProvider.unbindAll()
-                    cameraProvider.bindToLifecycle(
+                    val camera = cameraProvider.bindToLifecycle(
                         lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis
                     )
+                    // The camera opens later, and reports here when another app or a policy keeps it closed.
+                    camera.cameraInfo.cameraState.observe(lifecycleOwner) { state ->
+                        state.error?.let { CrashLogger.log(IOException("Camera error ${it.code}", it.cause)) }
+                        onCameraState(state.error != null)
+                    }
                 } catch (e: Exception) {
-                    // Camera unavailable (emulator, in use) — nothing sensible to show
                     CrashLogger.log(e)
+                    onCameraState(true)
                 }
             }, ContextCompat.getMainExecutor(ctx))
             previewView

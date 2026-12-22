@@ -51,7 +51,11 @@ class PairingLinkTest {
     }
 
     @Property
-    fun `any text gives no link or one that spells the same text`(@ForAll text: String) {
+    fun `a link with one character changed gives no link or one that spells the same text`(
+        @ForAll @IntRange(max = 72) place: Int, @ForAll replaced: Boolean, @ForAll other: Char
+    ) {
+        val good = "https://relay.example/parear#$code"
+        val text = good.take(place) + other + good.drop(if (replaced) place + 1 else place)
         val link = PairingLink.parse(text)
         if (link != null) assertEquals(text, "${link.origin}/parear#${link.code}")
     }

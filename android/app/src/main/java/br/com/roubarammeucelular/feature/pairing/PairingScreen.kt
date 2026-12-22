@@ -22,8 +22,8 @@ import br.com.roubarammeucelular.feature.settings.QrScanner
 import br.com.roubarammeucelular.ui.MySmallTitleScaffold
 
 @Composable
-fun PairingScreen(vm: PairingViewModel, onNavigateUp: () -> Unit) {
-    val state by vm.state.collectAsStateWithLifecycle()
+fun PairingScreen(flow: PairingFlow, onNavigateUp: () -> Unit) {
+    val state by flow.state.collectAsStateWithLifecycle()
     MySmallTitleScaffold(R.string.pair_phone, onNavigateUp) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             when (val now = state) {
@@ -31,7 +31,7 @@ fun PairingScreen(vm: PairingViewModel, onNavigateUp: () -> Unit) {
                     hint = R.string.pair_phone_hint,
                     invalid = R.string.pair_phone_other_qr,
                     decode = { PairingLink.parse(it.toString(Charsets.ISO_8859_1)) },
-                    onResult = vm::pair
+                    onResult = flow::pair
                 )
                 PairingState.Pairing -> {
                     Spacer(Modifier.height(48.dp))
@@ -47,7 +47,7 @@ fun PairingScreen(vm: PairingViewModel, onNavigateUp: () -> Unit) {
                     Spacer(Modifier.height(24.dp))
                     Text(stringResource(now.failure.text), color = MaterialTheme.colorScheme.error)
                     Spacer(Modifier.height(12.dp))
-                    Button(vm::scanAgain) { Text(stringResource(R.string.pair_phone_again)) }
+                    Button(flow::scanAgain) { Text(stringResource(R.string.pair_phone_again)) }
                 }
             }
         }
@@ -58,5 +58,6 @@ private val PairingFailure.text: Int
     get() = when (this) {
         PairingFailure.CODE_NOT_VALID -> R.string.pair_phone_code_not_valid
         PairingFailure.NO_ANSWER -> R.string.pair_phone_no_answer
+        PairingFailure.NOT_SECURE -> R.string.pair_phone_not_secure
         PairingFailure.OTHER -> R.string.pair_phone_failed
     }

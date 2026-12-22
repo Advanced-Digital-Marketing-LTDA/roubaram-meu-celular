@@ -7,6 +7,7 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLConnection
+import javax.net.ssl.SSLException
 
 /** The relay answered, and did not do what was asked. */
 class RelayRefusal(val status: Int, answer: String?) : Exception("The relay answered $status: $answer")
@@ -16,12 +17,12 @@ class NoAnswer(cause: IOException) : Exception("The relay gave no answer", cause
 
 /** What to tell the person whose phone could not be paired. */
 enum class PairingFailure {
-    CODE_NOT_VALID, NO_ANSWER, OTHER;
+    CODE_NOT_VALID, NO_ANSWER, NOT_SECURE, OTHER;
 
     companion object {
         fun of(error: Exception): PairingFailure = when {
             error is RelayRefusal && error.status == 403 -> CODE_NOT_VALID
-            error is NoAnswer -> NO_ANSWER
+            error is NoAnswer -> if (error.cause is SSLException) NOT_SECURE else NO_ANSWER
             else -> OTHER
         }
     }
@@ -54,9 +55,11 @@ class RelayClient(
         // Without a fixed length, a lost answer makes HttpURLConnection send the request again by itself.
         connection.setFixedLengthStreamingMode(body.size)
         connection.setRequestProperty("Content-Type", "application/json")
+        // Android asks for nothing by itself, and the relay would answer with a page that leaves out its log id.
+        connection.setRequestProperty("Accept", "application/json")
         connection.outputStream.write(body)
         val status = connection.responseCode
-        if (status != 201) throw RelayRefusal(status, connection.errorStream?.readBytes()?.decodeToString())
+        if (status != 201) throw RelayRefusal(status, connection.errorStream?.readBytes()?.decodeToString()?.take(500))
         return connection.inputStream.readBytes().decodeToString()
     }
 

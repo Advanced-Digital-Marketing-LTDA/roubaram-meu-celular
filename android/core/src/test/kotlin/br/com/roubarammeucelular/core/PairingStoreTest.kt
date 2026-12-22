@@ -41,6 +41,13 @@ class PairingStoreTest {
     }
 
     @Test
+    fun `is not paired when request numbers cannot be kept`() {
+        folder.resolve("request-number").mkdirs()
+        assertThrows(IOException::class.java) { PairingStore(folder).save(pairing) }
+        assertNull(PairingStore(folder).read())
+    }
+
+    @Test
     fun `fails when the saved pairing cannot be read`() {
         folder.resolve("pairing.json").writeText("{")
         assertThrows(IllegalArgumentException::class.java) { PairingStore(folder).read() }

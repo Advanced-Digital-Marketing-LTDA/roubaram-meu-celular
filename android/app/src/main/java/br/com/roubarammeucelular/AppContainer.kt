@@ -5,6 +5,7 @@ import br.com.roubarammeucelular.core.PhonePairing
 import br.com.roubarammeucelular.feature.applications.AppGroupRepository
 import br.com.roubarammeucelular.feature.network.NetworkLoggingRepository
 import br.com.roubarammeucelular.feature.pairing.KeystoreKey
+import br.com.roubarammeucelular.feature.pairing.PairingFlow
 import br.com.roubarammeucelular.feature.privilege.DhizukuServerRepository
 import br.com.roubarammeucelular.feature.settings.SettingsRepository
 import br.com.roubarammeucelular.feature.system.SecurityLoggingRepository
@@ -32,7 +33,7 @@ class AppContainer(val app: MyApplication) {
     val privilegeHelper = PrivilegeHelper(
         app, settingsRepo.data.privilege.dhizuku, dhizukuErrorState
     )
-    val phonePairing = PhonePairing(PairingStore(app.noBackupFilesDir), KeystoreKey::create)
+    val pairingFlow by lazy { PairingFlow(PhonePairing(PairingStore(app.noBackupFilesDir), KeystoreKey::create)) }
     val privilegeState = MutableStateFlow(PrivilegeStatus())
     val appGroupsState = MutableStateFlow(appGroupRepo.getAppGroups())
     val chosenPackage = Channel<String>(1, BufferOverflow.DROP_LATEST)
@@ -41,6 +42,6 @@ class AppContainer(val app: MyApplication) {
     val viewModelFactory = MyViewModelFactory(
         app, privilegeHelper, settingsRepo, networkLoggingRepo, dhizukuServerRepo,
         securityLoggingRepo, appGroupRepo, cpifRepo, timeBlockerRepo, unlockManager,
-        appGroupsState, dhizukuErrorState, privilegeState, themeState, toastChannel, phonePairing
+        appGroupsState, dhizukuErrorState, privilegeState, themeState, toastChannel
     )
 }
