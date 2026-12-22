@@ -38,6 +38,9 @@ function reasonFor(response: ServerResponse, first: string | Uint8Array | undefi
   return reasonIn(response, first)?.slice(0, LONGEST_REASON) ?? response.statusMessage;
 }
 
+/** Redirects count, and an unchanged file (304) does not. */
+const isRefusal = (status: number) => status >= 300 && status !== 304;
+
 function logAnswer({ request, response }: Exchange, reason: string): void {
   logError(
     refusalEntry(reason, {
@@ -54,8 +57,7 @@ function logAnswer({ request, response }: Exchange, reason: string): void {
 
 /**
  * Logs each refusal and redirect that SvelteKit or its server answers before the handleError hook runs. Node announces
- * every request, and closes every answer once, even if the connection broke before all of it was sent. An unchanged file
- * (304) is not a refusal.
+ * every request, and closes every answer once, even if the connection broke before all of it was sent.
  */
 export function logOtherAnswers(): void {
   subscribe('http.server.request.start', message => {
@@ -67,8 +69,7 @@ export function logOtherAnswers(): void {
       return write.apply(this, args);
     } as typeof write;
     response.once('close', () => {
-      const status = response.statusCode;
-      if (status >= 300 && status !== 304 && !logged.has(request)) logAnswer({ request, response }, reasonFor(response, first));
+      if (isRefusal(response.statusCode) && !logged.has(request)) logAnswer({ request, response }, reasonFor(response, first));
     });
   });
 }
