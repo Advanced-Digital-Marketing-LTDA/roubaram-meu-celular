@@ -61,8 +61,8 @@ Request numbers are whole numbers from 1 that the phone never uses twice. They m
 | --- | --- |
 | `400` | The request number, JSON, data or file is not valid |
 | `401` | Not signed, phone not paired, or the signature does not match |
-| `403` | The pairing code was used, replaced or has expired. As plain text: the content type was missing or wrong; SvelteKit answers that itself, before the relay's error logging |
-| `408` | The whole request did not arrive within 5 minutes. Node answers that itself; the log shows it as an aborted request |
+| `403` | The pairing code was used, replaced or has expired. As plain text, with no error id: the content type was missing or wrong. SvelteKit answers that itself, and the relay logs it |
+| `408` | The whole request did not arrive within 5 minutes. Node answers that itself, with no error id, and the relay logs it as a `408` |
 | `409` | The request was carried out before, or is too old; or the phone is paired already. Sending it again gives the same answer |
 | `413` | The request is over `BODY_SIZE_LIMIT` |
 
@@ -96,7 +96,13 @@ Owners, trusted contacts, pairing codes (hashed), phones, request numbers, the t
 
 ## Error logging
 
-`src/hooks.server.ts` logs every server error as one JSON line on stderr, with an id, time, the kind SvelteKit gives the error (`app`, `framework`, `validation` or `unknown`), status, method, path, error name, message and stack. Unknown errors and status 500 and up log as `error`, the rest as `warn`. The error page shows the id, so a report can be matched to its log line in Coolify.
+Every error, refusal and redirect is one JSON line on stderr, with an id, time, kind (`app`, `framework`, `validation` or `unknown`), status, method, path without its query, phone id, name, message and stack. Unknown errors and status 500 and up log as `error`, the rest as `warn`. A refusal has the name `Refusal`, its reason as the message and no stack.
+
+- `src/hooks.server.ts` logs the errors SvelteKit hands to the relay. The error page and JSON answers show the id, so a report can be matched to its log line in Coolify.
+- `src/lib/server/answers.ts` logs what SvelteKit and its server answer before that: a wrong content type (`403`), a wrong method (`405`), a redirect (`308`), a reserved query field (`400`) and a missing file under `/_app` (`404`). It runs in the built relay, not in `npm run dev`. It never logs the content of a page or of JSON, which can hold what someone typed.
+- `phoneId` is the id in the request's `x-rmc-phone` header, or `null` if there is none or it is not a well-formed id. Most refusals come before the signature is checked, so it says which phone the request names, not who sent it.
+
+Traffic that is not a valid HTTP request, or whose headers never finish arriving, is answered by Node and has no log line.
 
 ## Environment variables
 
