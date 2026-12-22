@@ -34,6 +34,7 @@ describe('logRefusal', () => {
     expect(first).toMatchObject({ level: 'warn', kind: 'app', status: 403, method: 'POST', path: '/parear', phoneId: PHONE, name: 'Refusal', message: 'Wrong key', stack: null, id: expect.stringMatching(/^[0-9a-f-]{36}$/) });
     expect(Math.abs(Date.now() - Date.parse(first.time))).toBeLessThan(60_000);
     expect(second.id).not.toBe(first.id);
+    expect(vi.mocked(markLogged).mock.calls).toEqual([[request], [request]]);
   });
 });
 

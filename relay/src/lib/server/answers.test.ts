@@ -1,5 +1,5 @@
 import { once } from 'node:events';
-import { createServer, request as send, type IncomingMessage, type OutgoingHttpHeaders, type RequestListener } from 'node:http';
+import { Agent, createServer, request as send, type IncomingMessage, type OutgoingHttpHeaders, type RequestListener } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import * as fc from 'fast-check';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -123,6 +123,27 @@ describe('logOtherAnswers', () => {
     });
     expect(status).toBe(401);
     expect(lines).toEqual([]);
+  });
+
+  it('logs a refusal on a connection whose earlier request was logged already', async () => {
+    const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    const sockets = new Set<unknown>();
+    const server = createServer((request, response) => {
+      sockets.add(request.socket);
+      if (request.url === '/first') markLogged(request);
+      withText(403, 'No')(request, response as never);
+    }).listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const agent = new Agent({ keepAlive: true, maxSockets: 1 });
+    for (const path of ['/first', '/second']) {
+      const [incoming] = (await once(send({ host: '127.0.0.1', port: (server.address() as AddressInfo).port, path, agent }).end(), 'response')) as [IncomingMessage];
+      await incoming.toArray();
+    }
+    agent.destroy();
+    server.close();
+    await once(server, 'close');
+    expect(sockets.size).toBe(1);
+    expect(write.mock.calls.map(([line]) => JSON.parse(String(line)).path)).toEqual(['/second']);
   });
 
   it('logs every answer from 300 except an unchanged file, and no other', async () => {
