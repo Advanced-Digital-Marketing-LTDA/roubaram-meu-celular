@@ -8,8 +8,9 @@ export default {
   ignoreStatic: false,
   vitest: { configFile: 'vite.config.js' },
   mutate: ['src/**/*.ts', 'src/**/*.js', 'scripts/**/*.mjs', ...unmutated.map(pattern => `!${pattern}`)],
-  reporters: ['clear-text', 'progress', 'html'],
+  reporters: ['clear-text', 'progress', 'html', 'json'],
   htmlReporter: { fileName: 'reports/mutation/index.html' },
+  jsonReporter: { fileName: 'reports/mutation/mutation.json' },
   thresholds: { high: 100, low: 100, break: 100 },
   tempDirName: '.stryker-tmp',
   cleanTempDir: 'always'
