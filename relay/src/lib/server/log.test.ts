@@ -1,8 +1,8 @@
 import * as fc from 'fast-check';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { errorEntry, formatEntry, levelFor, logError } from './log';
+import { errorEntry, formatEntry, levelFor, logError, phoneIdIn, refusalEntry } from './log';
 
-const context = { id: 'abc', kind: 'framework' as const, status: 500, method: 'GET', path: '/x', time: new Date('2026-12-21T12:00:00.000Z') };
+const context = { id: 'abc', kind: 'framework' as const, status: 500, method: 'GET', path: '/x', phoneId: null, time: new Date('2026-12-21T12:00:00.000Z') };
 
 const contexts = fc.record({
   id: fc.uuid(),
@@ -10,6 +10,7 @@ const contexts = fc.record({
   status: fc.integer({ min: 400, max: 599 }),
   method: fc.constantFrom('GET', 'POST', 'PUT', 'DELETE'),
   path: fc.webPath(),
+  phoneId: fc.option(fc.uuid()),
   time: fc.date({ min: new Date('2000-01-01'), max: new Date('2100-01-01'), noInvalidDate: true })
 });
 
@@ -41,6 +42,7 @@ describe('errorEntry', () => {
       status: 500,
       method: 'GET',
       path: '/x',
+      phoneId: null,
       name: 'TypeError',
       message: 'broken',
       stack: error.stack
@@ -71,6 +73,7 @@ describe('errorEntry', () => {
           status: ctx.status,
           method: ctx.method,
           path: ctx.path,
+          phoneId: ctx.phoneId,
           time: ctx.time.toISOString(),
           level: ctx.kind === 'unknown' || ctx.status >= 500 ? 'error' : 'warn'
         });
@@ -82,6 +85,44 @@ describe('errorEntry', () => {
     await fc.assert(
       fc.property(fc.string(), contexts, (message, ctx) => {
         expect(JSON.parse(formatEntry(errorEntry(new Error(message), ctx))).message).toBe(message);
+      })
+    );
+  });
+});
+
+describe('refusalEntry', () => {
+  it('keeps the reason as plain text, with no stack', () => {
+    expect(refusalEntry('Request is not signed', { ...context, kind: 'app', status: 401, phoneId: 'p' })).toEqual({
+      level: 'warn',
+      time: '2026-12-21T12:00:00.000Z',
+      id: 'abc',
+      kind: 'app',
+      status: 401,
+      method: 'GET',
+      path: '/x',
+      phoneId: 'p',
+      name: 'Refusal',
+      message: 'Request is not signed',
+      stack: null
+    });
+  });
+});
+
+describe('phoneIdIn', () => {
+  it('takes any well-formed id', async () => {
+    await fc.assert(
+      fc.property(fc.uuid(), id => {
+        expect(phoneIdIn(id)).toBe(id);
+      })
+    );
+  });
+
+  it('refuses anything around or in place of an id', async () => {
+    const id = '0b1f6a52-6a0c-4c55-9d1f-3f1f0f2d7a11';
+    for (const value of [null, undefined, '', `${id}, ${id}`, `${id}x`, `x${id}`, id.replaceAll('-', ''), id.toUpperCase(), id.replace('0', 'g')]) expect(phoneIdIn(value)).toBeNull();
+    await fc.assert(
+      fc.property(fc.string(), value => {
+        expect(phoneIdIn(value)).toBeNull();
       })
     );
   });

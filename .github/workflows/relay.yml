@@ -53,6 +53,25 @@ jobs:
           [ -n "$id" ] || { echo 'The missing page showed no error id' >&2; exit 1; }
           sleep 1
           docker logs rmc-relay 2>&1 | grep "\"id\":\"$id\"" | grep '"kind":"framework"' | grep -q '"status":404' || { echo "Error $id was not logged" >&2; exit 1; }
+      - name: Log each refusal once
+        run: |
+          phone=$(cat /proc/sys/kernel/random/uuid)
+          events=http://127.0.0.1:4330/api/v1/events
+          ask() { curl --silent --max-time 5 --output /dev/null --write-out '%{http_code}\n' --header "x-rmc-phone: $phone" "$@"; }
+          answers=$(ask --data x "$events"; ask --header 'Accept: application/json' --data x "$events"; ask --request PUT --json '{}' "$events"; ask --json '{}' "$events/"; ask "$events?x-sveltekit-a=1"; ask --json '{}' "$events"; ask --header 'Origin: http://127.0.0.1:4330' --data setupKey=x http://127.0.0.1:4330/parear)
+          sleep 1
+          logged=$(docker logs rmc-relay 2>&1 | grep "\"phoneId\":\"$phone\"" | jq --raw-output '"\(.status) \(.message)"')
+          echo "$logged"
+          [ "$(echo $answers)" = '403 403 405 308 400 401 403' ] || { echo "Unexpected answers: $answers" >&2; exit 1; }
+          diff <(echo "$logged") - <<'LINES'
+          403 Cross-site POST form submissions are forbidden
+          403 Cross-site POST form submissions are forbidden
+          405 PUT method not allowed
+          308 Redirected to ../events
+          400 Cannot use reserved query parameter "x-sveltekit-a"
+          401 Request is not signed
+          403 Setup key is wrong
+          LINES
       - name: Upload E2E report
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
