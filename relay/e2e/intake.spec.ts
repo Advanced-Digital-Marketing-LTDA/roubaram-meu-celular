@@ -38,7 +38,7 @@ test('a paired phone reports positions, events and files, and each gets the next
   expect((await send(request, phone, 1, path, type, body)).status()).toBe(409);
 });
 
-test('a file over the limit is refused with a logged error, and its number stays free', async ({ page, request }) => {
+test('a file over the limit is refused with an error id, and its number stays free', async ({ page, request }) => {
   const phone = await pairedPhone(page, request);
   const path = '/api/v1/media?kind=video&time=1';
   const refused = await send(request, phone, 1, path, 'video/mp4', mp4(LIMIT + 1));
