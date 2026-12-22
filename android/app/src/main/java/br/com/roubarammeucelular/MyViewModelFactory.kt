@@ -2,6 +2,7 @@ package br.com.roubarammeucelular
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import br.com.roubarammeucelular.core.PhonePairing
 import br.com.roubarammeucelular.feature.applications.AppFeaturesViewModel
 import br.com.roubarammeucelular.feature.applications.AppGroup
 import br.com.roubarammeucelular.feature.applications.AppGroupRepository
@@ -13,6 +14,7 @@ import br.com.roubarammeucelular.feature.network.NetworkViewModel
 import br.com.roubarammeucelular.feature.network.OverrideApnViewModel
 import br.com.roubarammeucelular.feature.network.PreferentialNetworkViewModel
 import br.com.roubarammeucelular.feature.network.WifiViewModel
+import br.com.roubarammeucelular.feature.pairing.PairingViewModel
 import br.com.roubarammeucelular.feature.password.PasswordViewModel
 import br.com.roubarammeucelular.feature.privilege.DelegatedAdminsViewModel
 import br.com.roubarammeucelular.feature.privilege.DhizukuServerRepository
@@ -53,7 +55,8 @@ class MyViewModelFactory(
     val tbRepo: TimeBlockerRepository, val um: UnlockManager,
     val agState: MutableStateFlow<List<AppGroup>>,
     val de: MutableStateFlow<DhizukuError?>, val ps: MutableStateFlow<PrivilegeStatus>,
-    val ts: MutableStateFlow<MySettings.Theme>, val tc: ToastChannel
+    val ts: MutableStateFlow<MySettings.Theme>, val tc: ToastChannel,
+    val phonePairing: PhonePairing
 ) : ViewModelProvider.Factory {
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         fun checkType(cls: KClass<*>): Boolean {
@@ -148,6 +151,9 @@ class MyViewModelFactory(
 
         if (checkType(SettingsViewModel::class)) {
             return SettingsViewModel(app, sr, ph, ps, tc, ts, um, tbRepo) as T
+        }
+        if (checkType(PairingViewModel::class)) {
+            return PairingViewModel(phonePairing) as T
         }
         throw Exception("Unknown ViewModel")
     }

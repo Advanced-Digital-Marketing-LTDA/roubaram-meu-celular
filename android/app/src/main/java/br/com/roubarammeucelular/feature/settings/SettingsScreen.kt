@@ -138,6 +138,9 @@ fun SettingsScreen(
             }
         }
     ) {
+        FunctionItem(R.string.pair_phone, icon = R.drawable.qr_code_scanner_fill0) {
+            onNavigate(Destination.Pairing)
+        }
         FunctionItem(R.string.options, icon = R.drawable.tune_fill0) {
             onNavigate(Destination.SettingsOptions)
         }

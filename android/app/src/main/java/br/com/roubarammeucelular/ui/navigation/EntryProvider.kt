@@ -62,6 +62,7 @@ import br.com.roubarammeucelular.feature.password.ResetPasswordScreen
 import br.com.roubarammeucelular.feature.password.ResetPasswordTokenScreen
 import br.com.roubarammeucelular.feature.privilege.AddDelegatedAdminScreen
 import br.com.roubarammeucelular.feature.privilege.DelegatedAdminsScreen
+import br.com.roubarammeucelular.feature.pairing.PairingScreen
 import br.com.roubarammeucelular.feature.privilege.DhizukuServerSettingsScreen
 import br.com.roubarammeucelular.feature.privilege.TransferOwnershipScreen
 import br.com.roubarammeucelular.feature.privilege.WorkModesScreen
@@ -773,6 +774,9 @@ fun myEntryProvider(
 
     myEntry<Destination.Settings> {
         SettingsScreen(viewModel(factory = container.viewModelFactory), ::navigate, ::navigateUp)
+    }
+    myEntry<Destination.Pairing> {
+        PairingScreen(viewModel(factory = container.viewModelFactory), ::navigateUp)
     }
     myEntry<Destination.SettingsOptions>(
         metadata = navParentKey<Destination.Settings>()

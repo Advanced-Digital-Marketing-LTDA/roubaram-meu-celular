@@ -62,6 +62,7 @@ class ManageSpaceActivity: FragmentActivity() {
 
     fun clearStorage() {
         filesDir.deleteRecursively()
+        noBackupFilesDir.deleteRecursively()
         cacheDir.deleteRecursively()
         codeCacheDir.deleteRecursively()
         if(Build.VERSION.SDK_INT >= 24) {
