@@ -89,12 +89,12 @@ describe('handleError on an upload that stops before its end', () => {
   const readForm = (request: Request) => request.formData();
 
   /** Starts an upload to a real server, stops sending, and gives the error a route gets when it reads the upload through SvelteKit. */
-  async function stoppedUpload(requestTimeout: number, { hangUp, read = readBytes }: { hangUp?: 'phone' | 'relay'; read?: (request: Request) => Promise<unknown> } = {}) {
+  async function stoppedUpload(requestTimeout: number, { hangUp, read = readBytes }: { hangUp?: 'phone' | 'relay'; read?: typeof readBytes | typeof readForm } = {}) {
     const server = createServer({ requestTimeout, connectionsCheckingInterval: 20 }).listen(0, '127.0.0.1');
     await once(server, 'listening');
     const socket = connect((server.address() as AddressInfo).port, '127.0.0.1');
     let answer = '';
-    socket.on('data', part => (answer += part));
+    socket.on('data', part => (answer += String(part)));
     socket.write('POST /api/v1/media HTTP/1.1\r\nHost: relay\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 50\r\n\r\nstart');
     const [req] = (await once(server, 'request')) as [IncomingMessage];
     const closed = once(socket, 'close');
