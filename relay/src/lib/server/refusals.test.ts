@@ -39,11 +39,6 @@ describe('logRefusal', () => {
 });
 
 describe('contextOf', () => {
-  it('marks the request as logged, so its answer is not logged again', () => {
-    contextOf(eventFor(PHONE, { req: request }), 'app', 400);
-    expect(vi.mocked(markLogged).mock.calls).toEqual([[request]]);
-  });
-
   it('works in the development server, which gives no request to mark', () => {
     expect(contextOf(eventFor('not an id'), 'framework', 404)).toMatchObject({ kind: 'framework', status: 404, method: 'POST', path: '/parear', phoneId: null });
     expect(markLogged).not.toHaveBeenCalled();

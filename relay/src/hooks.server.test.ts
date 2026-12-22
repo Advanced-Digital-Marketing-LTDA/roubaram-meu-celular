@@ -30,49 +30,25 @@ function logged(write: ReturnType<typeof vi.spyOn>) {
 describe('handleError', () => {
   it('logs an unknown error at error level with status 500 and returns only its new id', async () => {
     const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
-    const result = await handleError({ kind: 'unknown', error: new Error('db down'), event: eventFor('http://localhost/a/b', 'POST') });
+    const req = {} as IncomingMessage;
+    const result = await handleError({ kind: 'unknown', error: new Error('db down'), event: eventFor('http://localhost/a/b', 'POST', { req }) });
 
     expect(result).toEqual({ id: expect.stringMatching(/^[0-9a-f-]{36}$/) });
     expect(logged(write)).toMatchObject({ level: 'error', id: result?.id, kind: 'unknown', status: 500, method: 'POST', path: '/a/b', name: 'Error', message: 'db down' });
-  });
-
-  it('logs a framework error with the status SvelteKit gave it', async () => {
-    const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
-    const result = await handleError({ kind: 'framework', error: { status: 404, message: 'Not Found' }, event: eventFor('http://localhost/missing') });
-
-    expect(logged(write)).toMatchObject({ level: 'warn', id: result?.id, kind: 'framework', status: 404, path: '/missing', name: 'Refusal', message: 'Not Found', stack: null });
-  });
-
-  it('logs a validation error with its status', async () => {
-    const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
-    await handleError({ kind: 'validation', error: { status: 400, message: 'Bad Request' }, issues: [], event: eventFor('http://localhost/') });
-
-    expect(logged(write)).toMatchObject({ level: 'warn', kind: 'validation', status: 400, message: 'Bad Request' });
-  });
-
-  it('logs an app error with the status it was thrown with', async () => {
-    const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
-    await handleError({ kind: 'app', error: { status: 410, message: 'Gone', id: 'x' }, event: eventFor('http://localhost/') });
-
-    expect(logged(write)).toMatchObject({ level: 'warn', kind: 'app', status: 410, message: 'Gone' });
-  });
-
-  it('logs an app error from 500 at error level', async () => {
-    const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
-    await handleError({ kind: 'app', error: { status: 503, message: 'Down', id: 'x' }, event: eventFor('http://localhost/') });
-
-    expect(logged(write)).toMatchObject({ level: 'error', kind: 'app', status: 503 });
+    expect(vi.mocked(markLogged).mock.calls).toEqual([[req]]);
   });
 
   it.each([
-    { kind: 'unknown', error: new Error('db down') },
-    { kind: 'framework', error: { status: 404, message: 'Not Found' } },
-    { kind: 'validation', error: { status: 400, message: 'Bad Request' }, issues: [] },
-    { kind: 'app', error: { status: 401, message: 'No', id: '' } }
-  ] as const)('marks the request of an error of the kind $kind, so its answer is not logged again', async input => {
-    vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    { kind: 'framework', error: { status: 404, message: 'Not Found' }, level: 'warn' },
+    { kind: 'validation', error: { status: 400, message: 'Bad Request' }, issues: [], level: 'warn' },
+    { kind: 'app', error: { status: 410, message: 'Gone', id: 'x' }, level: 'warn' },
+    { kind: 'app', error: { status: 503, message: 'Down', id: 'x' }, level: 'error' }
+  ])('logs an error of the kind $kind once with its status $error.status, and returns its new id', async ({ level, ...input }) => {
+    const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
     const req = {} as IncomingMessage;
-    await handleError({ ...input, event: eventFor('http://localhost/', 'POST', { req }) } as Parameters<typeof handleError>[0]);
+    const result = await handleError({ ...input, event: eventFor('http://localhost/missing', 'GET', { req }) } as Parameters<typeof handleError>[0]);
+
+    expect(logged(write)).toMatchObject({ level, id: result?.id, kind: input.kind, status: input.error.status, path: '/missing', name: 'Refusal', message: input.error.message, stack: null });
     expect(vi.mocked(markLogged).mock.calls).toEqual([[req]]);
   });
 
