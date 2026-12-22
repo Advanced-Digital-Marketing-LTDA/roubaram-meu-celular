@@ -106,7 +106,7 @@ describe('logOtherAnswers', () => {
     );
   });
 
-  it.each(['Carol', '{"message":"Carol","phone":"1"}', '{"type":"error","message":"Carol"}', '[{"message":"Carol"}]', ' {"message":"Carol"}', '{"message":"Carol"} Carol', '{"message":["Carol"]}', '{"message":"Carol\\x"}', '{"message":"Carol\n"}', '{"message":"Carol\\u12"}'])(
+  it.each(['Carol', '{"message":"Carol","phone":"1"}', '{"type":"error","message":"Carol"}', '[{"message":"Carol"}]', ' {"message":"Carol"}', '{"message":"Carol"} Carol', '{"message":["Carol"]}', '{"message":"Carol\\x"}', '{"message":"Carol\\/"}', '{"message":"Carol\n"}', '{"message":"Carol\\u12"}'])(
     'never copies JSON of any other shape, which can hold what someone typed: %j',
     async body => {
       expect(await ask(withText(403, body, { 'content-type': 'application/json' }))).toMatchObject({ body, lines: [{ status: 403, message: 'Forbidden' }] });

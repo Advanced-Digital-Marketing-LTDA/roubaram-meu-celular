@@ -16,7 +16,7 @@ export function markLogged(request: IncomingMessage): void {
 }
 
 /** The body `Response.json({ message })` makes, and no other: SvelteKit refuses a caller that asks for JSON with it. */
-const JSON_REASON = /^\{"message":("(?:[^"\\\0-\x1f]|\\(?:["\\/bfnrt]|u[0-9a-f]{4}))*")\}$/;
+const JSON_REASON = /^\{"message":("(?:[^"\\\0-\x1f]|\\(?:["\\bfnrt]|u[0-9a-f]{4}))*")\}$/;
 
 /**
  * The reason in the first part of an answer, or undefined. SvelteKit sends its refusals with a length, as text without a

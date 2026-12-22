@@ -119,7 +119,7 @@ describe('phoneIdIn', () => {
 
   it('refuses anything around or in place of an id', async () => {
     const id = '0b1f6a52-6a0c-4c55-9d1f-3f1f0f2d7a11';
-    for (const value of [null, undefined, '', `${id}, ${id}`, `${id}x`, `x${id}`, id.replaceAll('-', ''), id.replace('0', 'g')]) expect(phoneIdIn(value)).toBeNull();
+    for (const value of [null, undefined, '', `${id}, ${id}`, `${id}x`, `x${id}`, id.replaceAll('-', ''), id.toUpperCase(), id.replace('0', 'g')]) expect(phoneIdIn(value)).toBeNull();
     await fc.assert(
       fc.property(fc.string(), value => {
         expect(phoneIdIn(value)).toBeNull();
