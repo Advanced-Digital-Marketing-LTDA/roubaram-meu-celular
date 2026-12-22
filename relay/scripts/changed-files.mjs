@@ -34,8 +34,14 @@ export function mutationTargets(changed, exists) {
   return { mutate: [...mutate], uncovered };
 }
 
-/** A pattern that matches one file. Stryker reads each path as a pattern, in which a route's `[id]` would mean one of those letters. */
-export const exactPattern = file => file.replace(/[[\]]/g, '[$&]');
+/**
+ * A pattern that matches one file. Stryker reads each path as a pattern, in which a route's `[id]` would mean one of those
+ * letters. It also splits the list at commas and skips a pattern that matches nothing, so names it cannot match are refused.
+ */
+export function exactPattern(file) {
+  if (/[{},*?!|\\]|[+@]\(/.test(file)) throw new Error(`Rename ${file}: Stryker would not match that name exactly, so it would go untested`);
+  return file.replace(/[[\]]/g, '[$&]');
+}
 
 const scored = new Set(['Killed', 'Timeout', 'Survived', 'NoCoverage']);
 

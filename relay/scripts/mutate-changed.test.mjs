@@ -120,6 +120,15 @@ describe('mutate-changed against a base commit', () => {
     expect(strykerRan()).toBe(false);
   });
 
+  it('refuses a changed file whose name Stryker would read as other files', () => {
+    const base = change('src/lib/{b,c}.ts');
+    putStryker({ report: reportOf('Killed') });
+    const result = run(base);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('Rename src/lib/{b,c}.ts');
+    expect(strykerRan()).toBe(false);
+  });
+
   it("passes without running Stryker when only the gate's own entry script changed", () => {
     const base = change('scripts/mutate-changed.mjs');
     putStryker({ report: reportOf('Killed') });

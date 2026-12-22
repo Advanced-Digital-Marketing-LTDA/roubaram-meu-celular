@@ -67,6 +67,32 @@ describe('exactPattern', () => {
   it('leaves a path without parameters as it is', () => {
     expect(exactPattern('src/routes/(app)/+server.ts')).toBe('src/routes/(app)/+server.ts');
   });
+
+  it('refuses a name that Stryker would read as other files, because they would be tested in its place', () => {
+    for (const name of ['{b,c}', 'a{b', 'a}b', 'a,b', 'a*b', 'a?b', 'a!b', 'a\\b', 'a|b', 'a+(b)', 'a@(b)']) {
+      expect(() => exactPattern(`src/${name}.ts`)).toThrow(`Rename src/${name}.ts: Stryker would not match that name exactly`);
+    }
+  });
+
+  it('gives a pattern that matches its own file and no other, for every name it takes', async () => {
+    const name = fc.string({ unit: fc.constantFrom(...'ab.-+@^$()[]{},*?!|\\'), minLength: 1, maxLength: 6 }).map(text => `src/${text}.ts`);
+    const taken = name.filter(file => {
+      try {
+        return Boolean(exactPattern(file));
+      } catch {
+        return false;
+      }
+    });
+    await fc.assert(
+      fc.asyncProperty(taken, name, async (file, other) => {
+        const pattern = exactPattern(file);
+        expect(pattern).not.toContain(',');
+        expect(matchesGlob(file, pattern)).toBe(true);
+        expect(matchesGlob(other, pattern)).toBe(other === file);
+      }),
+      { numRuns: 1000 }
+    );
+  });
 });
 
 describe('unscoredMutants', () => {
