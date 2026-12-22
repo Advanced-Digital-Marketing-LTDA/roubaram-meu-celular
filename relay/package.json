@@ -16,7 +16,7 @@
     "build": "vite build",
     "start": "node --env-file-if-exists=.env build/index.js",
     "test": "vitest run",
-    "test:mutation": "stryker run",
+    "test:mutation": "node scripts/mutate-changed.mjs --all",
     "test:e2e": "playwright test",
     "scan:secrets": "node scripts/scan-secrets.mjs"
   },

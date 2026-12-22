@@ -33,3 +33,15 @@ export function mutationTargets(changed, exists) {
   }
   return { mutate: [...mutate], uncovered };
 }
+
+/**
+ * Lists the mutants whose tests crashed or that did not compile. Stryker leaves these out of the score, so without this
+ * a run can reach 100% while code goes untested.
+ */
+export function crashedMutants(report) {
+  return Object.entries(report.files).flatMap(([file, { mutants }]) =>
+    mutants
+      .filter(({ status }) => status === 'RuntimeError' || status === 'CompileError')
+      .map(({ location, mutatorName, status, statusReason }) => `${file}:${location.start.line}:${location.start.column} ${mutatorName} ${status}: ${statusReason}`)
+  );
+}

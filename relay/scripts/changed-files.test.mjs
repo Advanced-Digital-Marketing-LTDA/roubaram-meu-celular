@@ -1,6 +1,6 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { mutationTargets } from './changed-files.mjs';
+import { crashedMutants, mutationTargets } from './changed-files.mjs';
 
 const existing = files => file => files.includes(file);
 
@@ -51,6 +51,39 @@ describe('mutationTargets', () => {
     await fc.assert(
       fc.property(fc.array(fc.constantFrom('src/hooks.server.ts', 'src/hooks.server.test.ts'), { minLength: 1 }), changed => {
         expect(mutationTargets(changed, existing(['src/hooks.server.ts'])).mutate).toEqual(['src/hooks.server.ts']);
+      })
+    );
+  });
+});
+
+describe('crashedMutants', () => {
+  const mutant = (status, line = 1, column = 1, statusReason) => ({
+    mutatorName: 'BooleanLiteral',
+    status,
+    statusReason,
+    location: { start: { line, column }, end: { line, column: column + 4 } }
+  });
+
+  it('names the place, kind and reason of each mutant whose tests crashed or that did not compile', () => {
+    const report = {
+      files: {
+        'src/a.ts': { mutants: [mutant('Killed'), mutant('RuntimeError', 12, 3, 'Unhandled rejection')] },
+        'src/b.ts': { mutants: [mutant('CompileError', 4, 9, 'Unexpected token')] }
+      }
+    };
+    expect(crashedMutants(report)).toEqual([
+      'src/a.ts:12:3 BooleanLiteral RuntimeError: Unhandled rejection',
+      'src/b.ts:4:9 BooleanLiteral CompileError: Unexpected token'
+    ]);
+  });
+
+  it('lists exactly the mutants the score leaves out as errors', async () => {
+    const status = fc.constantFrom('Killed', 'Survived', 'NoCoverage', 'Timeout', 'Ignored', 'RuntimeError', 'CompileError');
+    await fc.assert(
+      fc.property(fc.array(fc.array(status)), files => {
+        const report = { files: Object.fromEntries(files.map((statuses, index) => [`src/${index}.ts`, { mutants: statuses.map(each => mutant(each)) }])) };
+        const errors = files.flat().filter(each => each === 'RuntimeError' || each === 'CompileError');
+        expect(crashedMutants(report)).toHaveLength(errors.length);
       })
     );
   });
