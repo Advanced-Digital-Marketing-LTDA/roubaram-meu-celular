@@ -1,8 +1,10 @@
+import { generateKeyPairSync, sign } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import * as fc from 'fast-check';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { prepareSchema } from './database';
-import { readEvent, readMedia, readPosition, record } from './intake';
+import { readEvent, readMedia, readPosition, record, takeIn } from './intake';
+import { requestText } from './signatures';
 
 let db: DatabaseSync;
 beforeEach(() => {
@@ -168,5 +170,63 @@ describe('record', () => {
       expect(stored).toMatchObject({ kind: 'photo', phone_time: phoneTime, details: '{}' });
       expect(Buffer.from(stored?.content as Uint8Array).equals(content)).toBe(true);
     }));
+  });
+});
+
+describe('takeIn', () => {
+  const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const path = '/api/v1/media?kind=photo&time=7';
+  const photo = jpeg();
+  const read = (content: Uint8Array) => readMedia(new URLSearchParams('kind=photo&time=7'), content);
+  beforeEach(() => db.prepare("UPDATE phones SET public_key = ? WHERE id = 'p2'").run(publicKey.export({ type: 'spki', format: 'der' }).toString('base64')));
+
+  function send(signed: Buffer, sent: Buffer | ReadableStream = signed) {
+    const signature = sign('sha256', Buffer.from(requestText({ method: 'POST', path, phoneId: 'p2', number: '1', body: signed })), privateKey).toString('base64');
+    const init = { method: 'POST', headers: { 'x-rmc-phone': 'p2', 'x-rmc-number': '1', 'x-rmc-signature': signature }, body: sent instanceof ReadableStream ? sent : new Uint8Array(sent), duplex: 'half' };
+    return takeIn(db, new Request(`http://localhost${path}`, init as RequestInit), read);
+  }
+  const entries = () => db.prepare('SELECT timeline.id, phone_id, content FROM timeline LEFT JOIN media ON entry_id = timeline.id').all().map(row => ({ ...row }));
+  const stored = [{ id: 1, phone_id: 'p2', content: new Uint8Array(photo) }];
+
+  it('stores a report under the phone that signed it, once', async () => {
+    expect((await send(photo)).entryId).toBe(1);
+    await expect(send(photo)).rejects.toEqual(refusal(409, 'Request number was repeated'));
+    expect(entries()).toEqual(stored);
+  });
+
+  it('stamps a slow request when all of it has arrived', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1000);
+    try {
+      const slow = new ReadableStream({
+        pull(controller) {
+          clock.mockReturnValue(9000);
+          controller.enqueue(new Uint8Array(photo));
+          controller.close();
+        }
+      }, { highWaterMark: 0 });
+      expect((await send(photo, slow)).receivedAt).toBe(9000);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('stores nothing from a request changed on the way', async () => {
+    await expect(send(photo, Buffer.concat([photo, Buffer.from(' ')]))).rejects.toEqual(refusal(401, 'Signature does not match'));
+    expect(entries()).toEqual([]);
+  });
+
+  it('leaves the request number free when the content is not valid', async () => {
+    await expect(send(Buffer.from('nonsense'))).rejects.toEqual(refusal(400, 'Media is not a photo file'));
+    await send(photo);
+    expect(entries()).toEqual(stored);
+  });
+
+  it('stores no timeline entry when its file cannot be saved, and takes the same request again', async () => {
+    db.exec("CREATE TRIGGER full BEFORE INSERT ON media BEGIN SELECT RAISE(ABORT, 'disk is full'); END");
+    await expect(send(photo)).rejects.toThrow('disk is full');
+    expect(entries()).toEqual([]);
+    db.exec('DROP TRIGGER full');
+    await send(photo);
+    expect(entries()).toMatchObject([{ content: new Uint8Array(photo) }]);
   });
 });
