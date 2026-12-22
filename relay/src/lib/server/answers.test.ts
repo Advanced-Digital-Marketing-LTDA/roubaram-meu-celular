@@ -75,6 +75,11 @@ describe('logOtherAnswers', () => {
     expect(lines).toMatchObject([{ level: 'error', status: 500, message: 'Internal Server Error' }]);
   });
 
+  it('gives the name of the status for a HEAD request, whose answer has a length but no text', async () => {
+    const { lines } = await ask((_, response) => response.setHeader('content-length', 22).writeHead(405).end(), { method: 'HEAD' });
+    expect(lines).toMatchObject([{ status: 405, method: 'HEAD', message: 'Method Not Allowed' }]);
+  });
+
   it('never copies a page or JSON, which can hold what someone typed', async () => {
     for (const type of ['text/html', 'application/json']) {
       const { body, lines } = await ask(withText(403, 'Carol +5511999990000', { 'content-type': type }));
@@ -104,7 +109,7 @@ describe('logOtherAnswers', () => {
   });
 
   it('never copies JSON of any other shape', async () => {
-    for (const body of ['{"message":"Carol","phone":"1"}', '{"type":"error","message":"Carol"}', '[{"message":"Carol"}]', ' {"message":"Carol"}', '{"message":["Carol"]}', '{"message":"Carol\\x"}', '{"message":"Carol\n"}', '{"message":"Carol\\u12"}']) {
+    for (const body of ['{"message":"Carol","phone":"1"}', '{"type":"error","message":"Carol"}', '[{"message":"Carol"}]', ' {"message":"Carol"}', '{"message":"Carol"} Carol', '{"message":["Carol"]}', '{"message":"Carol\\x"}', '{"message":"Carol\n"}', '{"message":"Carol\\u12"}']) {
       const { lines } = await ask(withText(403, body, { 'content-type': 'application/json' }));
       expect(lines).toMatchObject([{ status: 403, message: 'Forbidden' }]);
     }
