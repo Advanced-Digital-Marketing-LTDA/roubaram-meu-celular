@@ -135,7 +135,7 @@ private fun <T : Any> CameraScanner(
     val executor = remember { Executors.newSingleThreadExecutor() }
     val cameraProviderState = remember { mutableStateOf<ProcessCameraProvider?>(null) }
     var scanning by remember { mutableStateOf(true) }
-    // The last foreign/invalid QR, to notify about each only once while it stays in view
+    // The last foreign/invalid QR, to handle it only once while it stays in view
     var lastInvalid by remember { mutableStateOf<ByteArray?>(null) }
     // Set when the composable is disposed before the camera finished binding
     val disposed = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
@@ -167,12 +167,12 @@ private fun <T : Any> CameraScanner(
                     imageProxy.use {
                         if (scanning) {
                             val bytes = QrUtils.decodeImageProxy(it)
-                            if (bytes != null) {
+                            if (bytes != null && !bytes.contentEquals(lastInvalid)) {
                                 val result = decode(bytes)
                                 if (result != null) {
                                     scanning = false
                                     onResult(result)
-                                } else if (!bytes.contentEquals(lastInvalid)) {
+                                } else {
                                     lastInvalid = bytes
                                     onInvalid()
                                 }

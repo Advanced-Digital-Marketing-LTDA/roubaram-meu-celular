@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import br.com.roubarammeucelular.CrashLogger
 import br.com.roubarammeucelular.R
 import br.com.roubarammeucelular.ui.CancelTextButton
 import br.com.roubarammeucelular.ui.ConfirmTextButton
@@ -125,7 +126,8 @@ fun ImportSettingsScreen(vm: SettingsViewModel, onNavigateUp: () -> Unit) {
                 decode = {
                     try {
                         SyncCodec.decode(it)
-                    } catch (_: SyncCodec.InvalidPayloadException) {
+                    } catch (e: SyncCodec.InvalidPayloadException) {
+                        CrashLogger.log(e)
                         null
                     }
                 },

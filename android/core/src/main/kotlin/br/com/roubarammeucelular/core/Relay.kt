@@ -5,6 +5,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.URI
 import java.net.URL
 import java.net.URLConnection
 import javax.net.ssl.SSLException
@@ -35,7 +36,7 @@ class RelayClient(
     /** Pairs the phone holding [key] and gives the id the relay knows it by. */
     fun pair(link: PairingLink, key: PhoneKey): String {
         val answer = try {
-            post(URL("${link.origin}/api/v1/pair"), pairingBody(link.code, key))
+            post(URI("${link.origin}/api/v1/pair").toURL(), pairingBody(link.code, key))
         } catch (error: IOException) {
             throw NoAnswer(error)
         }
