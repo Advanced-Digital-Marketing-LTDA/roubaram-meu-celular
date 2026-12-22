@@ -27,8 +27,8 @@ const within = (limit: number) => fc.double({ min: -limit, max: limit, noNaN: tr
 describe('readPosition', () => {
   const position = { time: 5, latitude: -23.5, longitude: -46.6, accuracy: 15, battery: 62 };
 
-  it('keeps every valid position as it was sent', () => {
-    fc.assert(fc.property(fc.record({
+  it('keeps every valid position as it was sent', async () => {
+    await fc.assert(fc.property(fc.record({
       time,
       latitude: within(90),
       longitude: within(180),
@@ -67,14 +67,18 @@ describe('readPosition', () => {
 describe('readEvent', () => {
   const word = fc.stringMatching(/^[a-z0-9]{1,8}$/);
 
-  it('keeps every well-formed event, also one it does not know', () => {
-    fc.assert(fc.property(time, fc.array(word, { minLength: 1, maxLength: 5 }).map(words => words.join('-')), fc.string({ minLength: 1, maxLength: 200 }), (phoneTime, name, detail) => {
+  it('keeps every well-formed event, also one it does not know', async () => {
+    await fc.assert(fc.property(time, fc.array(word, { minLength: 1, maxLength: 5 }).map(words => words.join('-')), fc.string({ unit: 'binary', minLength: 1, maxLength: 100 }), (phoneTime, name, detail) => {
       expect(readEvent(json({ time: phoneTime, name, detail }))).toEqual({ kind: 'event', phoneTime, details: { name, detail } });
     }));
   });
 
   it.each([undefined, null])('keeps an event whose detail is %s', detail => {
     expect(readEvent(json({ time: 5, name: 'unlocked', detail }))).toEqual({ kind: 'event', phoneTime: 5, details: { name: 'unlocked', detail: null } });
+  });
+
+  it('takes a detail of up to 200 characters', () => {
+    expect(readEvent(json({ time: 5, name: 'unlocked', detail: 'é'.repeat(200) })).details).toMatchObject({ detail: 'é'.repeat(200) });
   });
 
   it('takes a name of up to 50 characters', () => {
@@ -98,8 +102,8 @@ describe('readEvent', () => {
 describe('readMedia', () => {
   const query = (text: string) => new URLSearchParams(text);
 
-  it.each([['photo', jpeg()], ['video', mp4()], ['audio', mp4('mp42')]])('keeps a %s with the time from the query', (kind, content) => {
-    fc.assert(fc.property(time, phoneTime => {
+  it.each([['photo', jpeg()], ['video', mp4()], ['audio', mp4('mp42')]])('keeps a %s with the time from the query', async (kind, content) => {
+    await fc.assert(fc.property(time, phoneTime => {
       expect(readMedia(query(`kind=${kind}&time=${phoneTime}`), content)).toEqual({ kind, phoneTime, details: null, content });
     }));
   });
@@ -146,8 +150,8 @@ describe('record', () => {
     expect(record(db, 'p1', event, 2).entryId).toBe(2);
   });
 
-  it('keeps a file byte for byte with its entry, and the phone time however wrong it is', () => {
-    fc.assert(fc.property(fc.uint8Array({ minLength: 1 }), time, (content, phoneTime) => {
+  it('keeps a file byte for byte with its entry, and the phone time however wrong it is', async () => {
+    await fc.assert(fc.property(fc.uint8Array({ minLength: 1 }), time, (content, phoneTime) => {
       const { entryId } = record(db, 'p1', { kind: 'photo', phoneTime, details: null, content }, 2);
       const stored = db.prepare('SELECT kind, phone_time, details, content FROM timeline JOIN media ON entry_id = id WHERE id = ?').get(entryId);
       expect(stored).toMatchObject({ kind: 'photo', phone_time: phoneTime, details: null });

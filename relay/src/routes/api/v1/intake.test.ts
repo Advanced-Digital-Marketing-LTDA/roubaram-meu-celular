@@ -30,10 +30,10 @@ const routes = [
   { path: '/api/v1/media?kind=photo&time=7', send: sendMedia, body: photo, stored: { kind: 'photo', details: null, content: new Uint8Array(photo) } }
 ];
 
-async function post({ path, send, body }: (typeof routes)[number], { number = '1', sent = body } = {}) {
+async function post({ path, send, body }: (typeof routes)[number], { number = '1', sent = body as Buffer | ReadableStream } = {}) {
   const url = `http://localhost${path}`;
   const signature = sign('sha256', Buffer.from(requestText({ method: 'POST', path, phoneId: 'p1', number, body })), privateKey).toString('base64');
-  const request = new Request(url, { method: 'POST', headers: { 'x-rmc-phone': 'p1', 'x-rmc-number': number, 'x-rmc-signature': signature }, body: new Uint8Array(sent) });
+  const request = new Request(url, { method: 'POST', headers: { 'x-rmc-phone': 'p1', 'x-rmc-number': number, 'x-rmc-signature': signature }, body: sent instanceof ReadableStream ? sent : new Uint8Array(sent), duplex: 'half' } as RequestInit);
   return send({ request, url: new URL(url) } as Parameters<typeof sendPosition>[0] & Parameters<typeof sendEvent>[0] & Parameters<typeof sendMedia>[0]);
 }
 const entries = () => database().prepare('SELECT timeline.*, content FROM timeline LEFT JOIN media ON entry_id = id').all().map(row => ({ ...row }));
@@ -47,6 +47,22 @@ it.each(routes)('$path stores what a paired phone sends, stamped with the relay 
   expect(receivedAt).toBeGreaterThanOrEqual(before);
   expect(receivedAt).toBeLessThanOrEqual(Date.now());
   expect(entries()).toEqual([{ id: entryId, phone_id: 'p1', received_at: receivedAt, phone_time: 7, ...route.stored }]);
+});
+
+it.each(routes)('$path stamps a slow request when all of it has arrived', async route => {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(1000);
+  try {
+    const sent = new ReadableStream({
+      pull(controller) {
+        clock.mockReturnValue(9000);
+        controller.enqueue(new Uint8Array(route.body));
+        controller.close();
+      }
+    }, { highWaterMark: 0 });
+    expect((await (await post(route, { sent })).json()).receivedAt).toBe(9000);
+  } finally {
+    clock.mockRestore();
+  }
 });
 
 it.each(routes)('$path stores nothing from a request that is changed on the way, or sent twice', async route => {
