@@ -53,22 +53,45 @@ RMC1
 <SHA-256 of the body, lowercase hex>
 ```
 
-Every request, pairing included, sends `Content-Type: application/json`; SvelteKit refuses a `POST` or `PUT` without it as a cross-site form.
+Requests with JSON, pairing included, send `Content-Type: application/json`. Files send their own type: `image/jpeg`, `video/mp4` or `audio/mp4`. SvelteKit refuses a `POST` or `PUT` with no content type, or with one a web form can send, as a cross-site form.
 
 Request numbers are whole numbers from 1 that the phone never uses twice. They may arrive out of order, and the relay refuses one it has seen or one 1,000 or more below the highest it has seen. The phone's clock takes no part, because a thief can change it.
 
 | Answer | Meaning |
 | --- | --- |
-| `400` | The request number, JSON or data is not valid |
+| `400` | The request number, JSON, data or file is not valid |
 | `401` | Not signed, phone not paired, or the signature does not match |
 | `403` | The pairing code was used, replaced or has expired. As plain text: the content type was missing or wrong; SvelteKit answers that itself, before the relay's error logging |
 | `409` | The request was carried out before, or is too old; or the phone is paired already. Sending it again gives the same answer |
+| `413` | The request is over `BODY_SIZE_LIMIT` |
 
-Events and positions (RMC-11) bring the first signed routes. A signed route does its work inside `carryOut` from `#lib/server/requests.js`. It keeps the request number and the work's changes together: after a `500` the phone can send the same request again.
+A signed route does its work inside `carryOut` from `#lib/server/requests.js`. It keeps the request number and the work's changes together: after a `500` the phone can send the same request again.
+
+## Positions, events and files
+
+A paired phone reports through three signed routes. Each answers `201 {"entryId": 12, "receivedAt": 1766400000000}`.
+
+```
+POST /api/v1/positions
+{"time": 1766400000000, "latitude": -23.55, "longitude": -46.63, "accuracy": 15, "battery": 62}
+
+POST /api/v1/events
+{"time": 1766400000000, "name": "sim-removed", "detail": "Chip 1"}
+
+POST /api/v1/media?kind=photo&time=1766400000000
+<the file>
+```
+
+- `time` is the phone's clock in milliseconds since 1970. The relay keeps it as sent and never refuses a wrong one.
+- `accuracy` is in metres and `battery` in percent. Send `null` for one the phone cannot read.
+- An event `name` is lowercase words joined by hyphens, up to 50 characters. The relay keeps names it does not know, so a newer app never loses evidence. `detail` is optional, up to 200 characters.
+- `kind` is `photo` (JPEG), `video` or `audio` (both MP4). The relay checks the first bytes of the file. `kind` and `time` are in the query because the signature covers it, and it does not cover the content type.
+
+Everything goes to one timeline, stamped with the relay's own clock (`receivedAt`) once the whole request has arrived. Entry ids only rise, so they give the order of arrival even if the relay's clock is set back.
 
 ## Database
 
-Owners, trusted contacts, pairing codes (hashed), phones and request numbers are in SQLite, built into Node, in `relay.db` inside `DATA_DIR`. A request fails with a logged error if the folder is missing or the database comes from another version of the relay.
+Owners, trusted contacts, pairing codes (hashed), phones, request numbers, the timeline and its files are in SQLite, built into Node, in `relay.db` inside `DATA_DIR`. A request fails with a logged error if the folder is missing or the database comes from another version of the relay.
 
 ## Error logging
 
@@ -80,6 +103,7 @@ Owners, trusted contacts, pairing codes (hashed), phones and request numbers are
 | --- | --- |
 | `HOST`, `PORT` | Bind address. Coolify: `0.0.0.0` and `3000` |
 | `ORIGIN` | Public HTTPS origin, `https://rmc.advanceddigitalmarketingltda.com` |
+| `BODY_SIZE_LIMIT` | Largest request the relay takes. The Dockerfile sets `2M`; a 10-second video is about 0.6 MB |
 | `SOURCE_COMMIT` | Required build input: full commit SHA from Coolify, or `local`. The build fails without it. `/build.json` reports it |
 | `DATA_DIR` | Existing folder for the database. Coolify: `/data`, on persistent storage |
 | `SETUP_KEY` | Key Andrew types on `/parear`, 32 characters or more |
