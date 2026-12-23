@@ -50,7 +50,7 @@ The page to sign in and give commands comes in a later change.
   | | From one network, for one number | For one number in all | From one network in all |
   | --- | --- | --- | --- |
   | Wrong passwords in 15 minutes | 10 | 100 | 30 |
-  | Codes | 1 a minute, 5 an hour | 20 an hour | |
+  | Codes | 1 a minute, 5 an hour | 20 an hour | 30 an hour |
 
 - `/phones.json` gives whoever is signed in their phones, each with its last command and whether the phone has it.
 - A sign-in lasts 12 hours. A contact replaced on `/parear` is out at once.

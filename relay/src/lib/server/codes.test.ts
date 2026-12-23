@@ -39,7 +39,7 @@ it('says when a number is no contact', () => {
 });
 
 it('gives every code 6 digits', () => {
-  const codes = Array.from({ length: 200 }, (_, index) => made(`+55119${index}`, START).code);
+  const codes = Array.from({ length: 200 }, (_, index) => (ask(`+55119${index}`, START, `198.51.100.${index}`) as NewCode).code);
   expect(codes.filter(code => !/^\d{6}$/.test(code))).toEqual([]);
 });
 
@@ -104,6 +104,13 @@ it('gives the contact a code while a stranger elsewhere uses up their own', () =
   for (let index = 0; index < 5; index += 1) expect(isGiven(ask(CONTACT, START + index * MINUTE, '198.51.100.9'))).toBe(true);
   expect(ask(CONTACT, START + 4 * MINUTE, '198.51.100.9')).toEqual({ tooMany: 'for this number from this network' });
   expect(isGiven(ask(CONTACT, START + 4 * MINUTE))).toBe(true);
+});
+
+it('gives a network at most 30 codes an hour for all numbers together', () => {
+  for (let index = 10; index < 40; index += 1) expect(isGiven(ask(`+55119000000${index}`, START))).toBe(true);
+  expect(ask(CONTACT, START + HOUR - 1)).toEqual({ tooMany: 'from this network' });
+  expect(isGiven(ask(CONTACT, START + HOUR - 1, '198.51.100.9'))).toBe(true);
+  expect(isGiven(ask(CONTACT, START + HOUR))).toBe(true);
 });
 
 it('gives a number at most 20 codes an hour for all networks together', () => {
