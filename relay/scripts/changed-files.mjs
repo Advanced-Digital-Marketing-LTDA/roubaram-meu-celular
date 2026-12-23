@@ -47,7 +47,7 @@ const scored = new Set(['Killed', 'Timeout', 'Survived', 'NoCoverage']);
 
 /**
  * Lists the mutants Stryker leaves out of the score: those that crashed, did not compile or were ignored by a comment.
- * Without this a run can reach 100% while code goes untested.
+ * Without this a run can pass while code goes untested.
  */
 export function unscoredMutants(report) {
   return Object.entries(report.files).flatMap(([file, { mutants }]) =>

@@ -1,6 +1,6 @@
 // Runs Stryker on the relay source files a pull request changes, and on the sources of its changed tests, and fails if
-// any mutant in them survives or is left out of the score, or a changed file is neither mutated nor covered by the E2E suite. With --all it
-// runs Stryker on every source file instead.
+// their mutation score is below 80%, a mutant is left out of the score, or a changed file is neither mutated nor covered by the E2E suite.
+// With --all it runs Stryker on every source file instead.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join, matchesGlob } from 'node:path';
