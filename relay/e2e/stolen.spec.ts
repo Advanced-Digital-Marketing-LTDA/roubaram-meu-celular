@@ -102,3 +102,22 @@ test.describe('wrong password', () => {
     await expect(page.locator('[data-phone]')).toHaveCount(0);
   });
 });
+
+test.describe('ended session', () => {
+  test.use({ allowedResponses: [{ path: '/', status: 401 }] });
+
+  test('a button pressed after the session ended says so and asks to sign in again', async ({ page, request }) => {
+    const phone = await pairedPhone(page, request);
+    await signInOwner(page, phone.ownerPhone, ownerPassword);
+    await expect(button(page, 'stolen')).toBeVisible();
+    await page.context().clearCookies();
+    await button(page, 'stolen').click();
+    await expect(page.locator('#signed-out')).toBeVisible();
+    await expect(page.locator('[data-phone]')).toHaveCount(0);
+
+    await page.locator('#ownerPhone').fill(phone.ownerPhone);
+    await page.locator('#password').fill(ownerPassword);
+    await button(page, 'owner').click();
+    await expect(button(page, 'stolen')).toBeVisible();
+  });
+});

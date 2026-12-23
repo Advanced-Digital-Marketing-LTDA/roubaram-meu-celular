@@ -45,6 +45,20 @@ describe('ownerWith', () => {
     expect(await ownerWith(db, phone, PASSWORD, START + 15 * MINUTE)).not.toBe('too many');
   });
 
+  it('does not count the tries it refuses, so the owner gets back in after 15 minutes', async () => {
+    const tryTen = (now: number) => Promise.all(Array.from({ length: 10 }, () => ownerWith(db, OWNER, 'curta', now)));
+    await tryTen(START);
+    expect(await tryTen(START + 14 * MINUTE)).toEqual(Array(10).fill('too many'));
+    expect(await ownerWith(db, OWNER, PASSWORD, START + 15 * MINUTE)).toMatchObject({ role: 'owner' });
+  });
+
+  it('refuses a password that is replaced while it is being checked', async () => {
+    const next = await hashPassword('senha bem nova');
+    const pending = ownerWith(db, OWNER, PASSWORD, START);
+    savePassword(db, ownerId, next);
+    expect(await pending).toBe('wrong');
+  });
+
   it('counts each number apart, and does not count a right password', async () => {
     for (let index = 0; index < 10; index += 1) await ownerWith(db, CONTACT, 'curta', START);
     for (let index = 0; index < 9; index += 1) await ownerWith(db, OWNER, 'curta', START);

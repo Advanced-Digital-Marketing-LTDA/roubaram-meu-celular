@@ -14,7 +14,7 @@
     tooManyCodes: 'Este número pediu códigos demais. Espere 1 minuto. Cada número recebe até 5 códigos por hora.',
     notSent: 'O SMS não foi enviado. Peça o código de novo.',
     code: 'O código está errado ou venceu.',
-    signedOut: 'Entre de novo.'
+    signedOut: 'O pedido não foi enviado. Entre de novo e aperte o botão outra vez.'
   };
   const commands = {
     stolen: 'Roubo avisado',
@@ -22,7 +22,9 @@
   };
   const time = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' });
 
-  const isWaiting = $derived(data.signedIn?.phones.some(({ command, receivedAt }) => command !== null && receivedAt === null));
+  // A refused button leaves the page's data as it was, so the answer itself says that the session has ended.
+  const signedIn = $derived(form?.problem === 'signedOut' ? null : data.signedIn);
+  const isWaiting = $derived(signedIn?.phones.some(({ command, receivedAt }) => command !== null && receivedAt === null));
   $effect(() => {
     if (!isWaiting) return;
     const timer = setInterval(invalidateAll, 5000);
@@ -41,8 +43,8 @@
 
 <main>
   <h1>Roubaram Meu Celular</h1>
-  {#if data.signedIn}
-    {#each data.signedIn.phones as { phoneId, ownerName, pairedAt, command, givenAt, receivedAt } (phoneId)}
+  {#if signedIn}
+    {#each signedIn.phones as { phoneId, ownerName, pairedAt, command, givenAt, receivedAt } (phoneId)}
       <section data-phone={phoneId}>
         <h2>Celular de {ownerName}</h2>
         <p>Pareado em {time.format(pairedAt)}</p>
@@ -55,7 +57,7 @@
         <form method="POST" action="?/stolen" {@attach enhanced}>
           <button class="stolen" name="phoneId" value={phoneId}>Foi roubado</button>
         </form>
-        {#if data.signedIn.role === 'contact'}
+        {#if signedIn.role === 'contact'}
           <form method="POST" action="?/stop" {@attach enhanced}>
             <button class="stop" name="phoneId" value={phoneId}>Parar</button>
           </form>
@@ -67,6 +69,7 @@
     <p><a href="https://www.gov.br/pt-br/servicos/comunicar-roubo-furto-de-aparelho-pelo-aplicativo-celular-seguro">Bloquear pelo Celular Seguro</a></p>
     <form method="POST" action="?/signOut" {@attach enhanced}><button class="plain">Sair</button></form>
   {:else}
+    {#if form?.problem === 'signedOut'}<p class="problem" id="signed-out" role="alert">{problems.signedOut}</p>{/if}
     <section>
       <h2>O celular é meu</h2>
       <form method="POST" action="?/owner" {@attach enhanced}>

@@ -107,8 +107,8 @@ it.each([
   ['owner', { phone: OWNER, password: 'outra senha' }, 403, { form: 'owner', problem: 'password', phone: OWNER }],
   ['code', { phone: new File(['x'], 'x') }, 400, { form: 'contact', problem: 'number', phone: '' }],
   ['contact', { phone: CONTACT, codeId: 'none', code: '123456' }, 403, { form: 'contact', problem: 'code', phone: CONTACT, codeId: 'none' }],
-  ['stolen', { phoneId: 'p1' }, 401, { form: 'contact', problem: 'signedOut', phone: '' }],
-  ['stop', { phoneId: 'p1' }, 401, { form: 'contact', problem: 'signedOut', phone: '' }]
+  ['stolen', { phoneId: 'p1' }, 401, { form: null, problem: 'signedOut', phone: '' }],
+  ['stop', { phoneId: 'p1' }, 401, { form: null, problem: 'signedOut', phone: '' }]
 ] as const)('refuses %s with %j, and logs it without what was typed', async (action, fields, status, data) => {
   expect(await submit(action, fields)).toMatchObject({ status, data });
   expect(logs()).toEqual([expect.objectContaining({ status, path: '/', name: 'Refusal', message: expect.stringMatching(/\w/) })]);

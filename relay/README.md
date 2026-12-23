@@ -53,7 +53,7 @@ An SMS to the owner would reach whoever holds the stolen phone, so the owner use
 
 - A code has 6 digits, works once within 10 minutes and allows 5 tries. A number gets at most 1 code a minute and 5 an hour.
 - A number gets 10 wrong passwords in 15 minutes. After that the owner has to wait, and the contact can still sign in.
-- The page answers alike for numbers it does not know.
+- The page shows the same answer for a number it does not know. Only a contact's number waits for Twilio, so the time an answer takes can tell them apart.
 - A sign-in lasts 12 hours. A contact replaced on `/parear` is out at once.
 
 A paired phone asks for its commands with a signed request, one after the other:

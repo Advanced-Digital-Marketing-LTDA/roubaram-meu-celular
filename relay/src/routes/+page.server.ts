@@ -10,7 +10,8 @@ import { sendSms } from '#lib/server/sms.js';
 const COOKIE = 'rmc-session';
 
 type Problem = 'number' | 'password' | 'tooManyTries' | 'tooManyCodes' | 'notSent' | 'code' | 'signedOut';
-type Form = 'owner' | 'contact';
+/** The form a problem is about, or null for the whole page. */
+type Form = 'owner' | 'contact' | null;
 
 /** The page's forms and what was typed in them. A password or code is never sent back. */
 const refused = (event: RequestEvent, status: number, reason: string, shown: { form: Form; problem: Problem; phone: string; codeId?: string }) => {
@@ -30,7 +31,7 @@ const give = (command: Command) => async (event: RequestEvent) => {
   const form = await event.request.formData();
   const db = database();
   const person = personWith(db, event.cookies.get(COOKIE), Date.now());
-  if (person === null) return refused(event, 401, 'Not signed in', { form: 'contact', problem: 'signedOut', phone: '' });
+  if (person === null) return refused(event, 401, 'Not signed in', { form: null, problem: 'signedOut', phone: '' });
   giveCommand(db, person, typedText(form.get('phoneId')), command, Date.now());
   redirect(303, '/');
 };

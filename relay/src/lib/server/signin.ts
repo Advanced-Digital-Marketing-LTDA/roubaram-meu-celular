@@ -37,8 +37,11 @@ export async function ownerWith(db: DatabaseSync, phone: string, password: unkno
     return true;
   });
   if (!allowed) return 'too many';
-  const owner = db.prepare('SELECT id, hash FROM owners JOIN owner_passwords ON owner_id = id WHERE phone = ?').get(phone) as { id: string; hash: string } | undefined;
+  const read = () => db.prepare('SELECT id, hash FROM owners JOIN owner_passwords ON owner_id = id WHERE phone = ?').get(phone) as { id: string; hash: string } | undefined;
+  const owner = read();
   if (!isPassword(password) || !(await matchesPassword(password, owner?.hash))) return 'wrong';
+  // The password can be set again during the slow check. The old one must not sign in after that.
+  if (read()?.hash !== owner?.hash) return 'wrong';
   db.prepare('DELETE FROM password_tries WHERE id = ?').run(id);
   return { role: 'owner', ownerId: owner!.id };
 }

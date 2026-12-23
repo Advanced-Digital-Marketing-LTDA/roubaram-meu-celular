@@ -39,6 +39,16 @@ describe('phonesOf', () => {
     expect(phonesOf(db, contact).map(phone => `${phone.phoneId} ${phone.ownerName}`)).toEqual(['ana-new Ana', 'bia Bia', 'ana-old Ana']);
   });
 
+  it('keeps apart the two roles of a number that is one owner and the contact of another', () => {
+    const rui = saveOwner(db, person('Rui', '+5511900000005'), person('Ana', '+5511900000001'), 1);
+    addPhone('rui', rui, 40);
+    // A thief with Ana's phone gets the codes sent to her number.
+    const asContact = { role: 'contact', phone: '+5511900000001' } as const;
+    expect(phonesOf(db, owner).map(phone => phone.phoneId)).toEqual(['ana-new', 'ana-old']);
+    expect(phonesOf(db, asContact).map(phone => phone.phoneId)).toEqual(['rui']);
+    expect(() => giveCommand(db, asContact, 'ana-new', 'stop', 1)).toThrow(refusal(403, 'Phone is not one of this person'));
+  });
+
   it('shows the newest command and when the phone got it', () => {
     const phone = { phoneId: 'ana-new', ownerName: 'Ana', pairedAt: 20 };
     expect(phonesOf(db, owner)[0]).toEqual({ ...phone, command: null, givenAt: null, receivedAt: null });

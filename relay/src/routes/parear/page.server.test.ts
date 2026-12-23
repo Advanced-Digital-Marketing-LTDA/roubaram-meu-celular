@@ -97,13 +97,16 @@ it('stores both people and gives a QR code that opens this relay with the new co
   expect(logs()).toEqual([]);
 });
 
-it('keeps nothing when the code cannot be stored', async () => {
+it('keeps nothing when the code cannot be stored, neither a new owner nor a new password', async () => {
   const before = rows('owners');
   database().exec("CREATE TRIGGER stop BEFORE INSERT ON pairing_codes BEGIN SELECT RAISE(ABORT, 'disk problem'); END");
   try {
-    await expect(submit({ ...typed, ownerPhone: '+5511900000009' })).rejects.toThrow('disk problem');
+    for (const change of [{ ownerPhone: '+5511900000009' }, { ownerPassword: 'senha bem nova' }]) {
+      await expect(submit({ ...typed, ...change })).rejects.toThrow('disk problem');
+    }
   } finally {
     database().exec('DROP TRIGGER stop');
   }
   expect(rows('owners')).toEqual(before);
+  expect(await ownerWith(database(), typed.ownerPhone, typed.ownerPassword, Date.now())).toMatchObject({ role: 'owner' });
 });
