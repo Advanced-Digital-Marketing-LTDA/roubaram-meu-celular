@@ -7,6 +7,7 @@ RUN --mount=type=secret,id=build_ca \
     npm install --global npm@11.9.0 --ignore-scripts && npm ci --ignore-scripts
 COPY vite.config.js tsconfig.json ./
 COPY src ./src
+COPY test ./test
 COPY static ./static
 ARG SOURCE_COMMIT
 RUN npm run check && npm run build && npm prune --omit=dev --ignore-scripts --no-audit --no-fund

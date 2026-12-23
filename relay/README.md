@@ -40,6 +40,16 @@ POST /api/v1/pair
 
 The signature covers `RMC1-PAIR`, the code and the public key, joined by line feeds. The answer is `201 {"phoneId": "..."}`. A phone that never gets the answer makes a new key and scans a new QR code.
 
+## Stolen and Parar
+
+A paired phone asks for its commands with a signed request, one after the other:
+
+```
+GET /api/v1/command?after=<id of the last command it has, or 0>
+```
+
+The relay answers as soon as there is a newer command: `200 {"commandId": 7, "command": "stolen", "givenAt": 1766400000000}`, where `command` is `stolen` or `stop`. It gives only the newest. If none comes within 25 seconds it answers `204`, and the phone asks again. `after` tells the relay which commands the phone has, so one whose answer was lost comes again.
+
 ## Signed requests
 
 A paired phone signs every request with ECDSA P-256 and SHA-256, in three headers: `x-rmc-phone` (phone id), `x-rmc-number` (request number) and `x-rmc-signature` (base64 DER). The signature covers these lines, joined by line feeds:
@@ -59,7 +69,7 @@ Request numbers are whole numbers from 1 that the phone never uses twice. They m
 
 | Answer | Meaning |
 | --- | --- |
-| `400` | The request number, JSON, data or file is not valid |
+| `400` | The request number, JSON, data, file or last command id is not valid |
 | `401` | Not signed, phone not paired, or the signature does not match |
 | `403` | The pairing code was used, replaced or has expired. With no error id: the content type was missing or wrong. SvelteKit answers that itself, and the relay logs it |
 | `408` | The whole request did not arrive within 5 minutes. Node answers that itself, with no error id, and the relay logs it as a `408` |
@@ -92,7 +102,7 @@ Fields the relay does not know, also in the media query, are stored with the rep
 
 ## Database
 
-Owners, trusted contacts, pairing codes (hashed), phones, request numbers, the timeline and its files are in SQLite, built into Node, in `relay.db` inside `DATA_DIR`. A request fails with a logged error if the folder is missing or the database comes from another version of the relay.
+Owners, trusted contacts, pairing codes (hashed), sessions (hashed), phones, commands, request numbers, the timeline and its files are in SQLite, built into Node, in `relay.db` inside `DATA_DIR`. A request fails with a logged error if the folder is missing or the database comes from another version of the relay.
 
 ## Error logging
 
