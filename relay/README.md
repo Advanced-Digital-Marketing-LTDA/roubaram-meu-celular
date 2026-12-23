@@ -44,7 +44,7 @@ The signature covers `RMC1-PAIR`, the code and the public key, joined by line fe
 
 The page to sign in and give commands comes in a later change.
 
-- Limits count by phone number and by the network the visitor comes from, so a stranger elsewhere uses up their own tries, not the owner's. A network is one IPv4 address, or the first 64 bits of an IPv6 one. People behind the same address share its tries; switching between Wi-Fi and mobile data changes it. The log names the limit that was reached.
+- Limits count by phone number and by the network the visitor comes from, so a stranger elsewhere uses up their own tries, not the owner's. A network is one IPv4 address, or the first 64 bits of an IPv6 one. People behind the same address share its tries; switching between Wi-Fi and mobile data changes it. Someone with 10 networks can use up the 100 for a number, and then nobody can sign in with it for 15 minutes. The log names the limit that was reached.
 
   | | From one network, for one number | For one number in all | From one network in all |
   | --- | --- | --- | --- |
