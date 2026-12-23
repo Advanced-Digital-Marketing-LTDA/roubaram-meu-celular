@@ -19,6 +19,13 @@ const isAllowed = (allowed: AllowedResponse[], url: string, status: number) =>
 const pathOf = (url: string) => url.slice(new URL(url).origin.length);
 const LOST = ['net::ERR_FAILED', 'net::ERR_INTERNET_DISCONNECTED'];
 
+/** The browser names the request that was lost, and the page logs the error its fetch gave. */
+const isAboutLostRequest = (lostRequests: string[], text: string, url: string) => {
+  if (lostRequests.length === 0) return false;
+  if (text.startsWith('TypeError: Failed to fetch')) return true;
+  return LOST.some(reason => text === `Failed to load resource: ${reason}`) && lostRequests.includes(pathOf(url));
+};
+
 /** Fails any test whose page throws, logs a console error, loses a request or gets an unexpected error response. */
 export const test = base.extend<Options & { browserProblems: string[] }>({
   // Each test is another visitor, so the tests do not use up each other's tries.
@@ -31,10 +38,7 @@ export const test = base.extend<Options & { browserProblems: string[] }>({
       page.on('pageerror', error => problems.push(`page error: ${error.stack ?? error.message}`));
       page.on('console', message => {
         if (message.type() !== 'error') return;
-        // The browser names the request that was lost, and the page logs the error its fetch gave.
-        const isLostLoad = LOST.some(reason => message.text() === `Failed to load resource: ${reason}`) && lostRequests.includes(pathOf(message.location().url));
-        const isLostFetch = lostRequests.length > 0 && message.text().startsWith('TypeError: Failed to fetch');
-        if (isLostLoad || isLostFetch) return;
+        if (isAboutLostRequest(lostRequests, message.text(), message.location().url)) return;
         const status = /status of (\d{3})/.exec(message.text())?.[1];
         if (status && isAllowed(allowedResponses, message.location().url, Number(status))) return;
         problems.push(`console error: ${message.text()} at ${message.location().url}`);
