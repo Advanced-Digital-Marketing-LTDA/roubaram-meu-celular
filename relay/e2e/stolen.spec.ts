@@ -162,3 +162,37 @@ test.describe('lost network', () => {
     expect((await held).status()).toBe(200);
   });
 });
+
+test.describe('unconfirmed press', () => {
+  test.use({ lostRequests: ['/?/stolen'], allowedResponses: [{ path: '/', status: 502 }] });
+
+  const reportOf = (page: Page) =>
+    page.waitForEvent('console', message => message.type() === 'error' && message.text().startsWith('The relay did not confirm'));
+
+  test('a press the relay leaves unanswered is given up after 20 seconds and logged', async ({ page, request }) => {
+    const phone = await pairedPhone(page, request);
+    await page.clock.install();
+    await signInOwner(page, phone.ownerPhone, ownerPassword);
+    await expect(button(page, 'stolen')).toBeVisible();
+    await page.route('**/?/stolen', () => {});
+    const sent = page.waitForRequest('**/?/stolen');
+    await button(page, 'stolen').click();
+    await sent;
+    const report = reportOf(page);
+    await page.clock.fastForward(20_000);
+    await expect(page.locator('#no-answer')).toBeVisible();
+    await report;
+  });
+
+  test('an error page from the proxy is logged and keeps the buttons', async ({ page, request }) => {
+    const phone = await pairedPhone(page, request);
+    await signInOwner(page, phone.ownerPhone, ownerPassword);
+    await expect(button(page, 'stolen')).toBeVisible();
+    await page.route('**/?/stolen', route => route.fulfill({ status: 502, contentType: 'text/html', body: '<h1>Bad gateway</h1>' }));
+    const report = reportOf(page);
+    await button(page, 'stolen').click();
+    await expect(page.locator('#no-answer')).toBeVisible();
+    await report;
+    await expect(button(page, 'stolen')).toBeVisible();
+  });
+});

@@ -17,12 +17,12 @@ const isAllowed = (allowed: AllowedResponse[], url: string, status: number) =>
   allowed.some(response => response.status === status && new URL(url).pathname === response.path);
 
 const pathOf = (url: string) => url.slice(new URL(url).origin.length);
-const LOST = ['net::ERR_FAILED', 'net::ERR_INTERNET_DISCONNECTED'];
+const LOST = ['net::ERR_FAILED', 'net::ERR_INTERNET_DISCONNECTED', 'net::ERR_ABORTED'];
 
 /** The browser names the request that was lost, and the page logs the error its fetch gave. */
 const isAboutLostRequest = (lostRequests: string[], text: string, url: string) => {
   if (lostRequests.length === 0) return false;
-  if (text.startsWith('TypeError: Failed to fetch')) return true;
+  if (/^(TypeError: Failed to fetch|The relay did not confirm)/.test(text)) return true;
   return LOST.some(reason => text === `Failed to load resource: ${reason}`) && lostRequests.includes(pathOf(url));
 };
 

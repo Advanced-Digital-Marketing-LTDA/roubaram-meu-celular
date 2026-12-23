@@ -69,17 +69,18 @@
   const send: SubmitFunction = ({ controller }) => {
     isSending = true;
     hasNoAnswer = false;
-    const giveUp = () => {
+    const giveUp = (reason: unknown) => {
+      console.error('The relay did not confirm:', reason);
       isSending = false;
       hasNoAnswer = true;
     };
     const timer = setTimeout(() => {
       controller.abort();
-      giveUp();
+      giveUp(`no answer within ${ANSWER_MS / 1000} seconds`);
     }, ANSWER_MS);
     return async ({ result, update }) => {
       clearTimeout(timer);
-      if (result.type === 'error') return giveUp();
+      if (result.type === 'error') return giveUp(result.error);
       if (result.type === 'redirect' && signedIn !== null) await refresh();
       else await update();
       isSending = false;
