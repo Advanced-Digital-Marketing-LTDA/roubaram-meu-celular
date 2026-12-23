@@ -23,3 +23,12 @@ export function origin(): string {
   if (address === null || !['http:', 'https:'].includes(address.protocol)) throw new Error('ORIGIN must be the public http or https address of the relay');
   return address.origin;
 }
+
+function required(name: string): string {
+  const value = process.env[name];
+  if (!value) throw new Error(`${name} must be set`);
+  return value;
+}
+
+/** The header that gives a visitor's address. Without it every visitor behind the proxy would share the limits on guessing. */
+export const addressHeader = () => required('ADDRESS_HEADER');

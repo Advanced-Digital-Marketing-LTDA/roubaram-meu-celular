@@ -3,6 +3,7 @@
 
   let { form }: PageProps = $props();
   const refused = $derived(form?.values ? form : null);
+  const wrongPassword = $derived(refused?.invalid.includes('ownerPassword'));
   const people = [
     { who: 'owner', title: 'Dono do celular' },
     { who: 'contact', title: 'Contato de confiança' }
@@ -15,10 +16,12 @@
   ] as const;
   const inputs = $derived(
     people.map(({ who, title }) => ({
+      who,
       title,
       rows: fields.map(({ field, ...row }) => {
         const name = `${who}${field}` as const;
-        return { ...row, name, value: refused?.values[name], wrong: refused?.invalid.includes(name) };
+        const hint = name === 'contactPhone' ? `${row.hint} Use um número diferente do número do dono.` : row.hint;
+        return { ...row, hint, name, value: refused?.values[name], wrong: refused?.invalid.includes(name) };
       })
     }))
   );
@@ -44,7 +47,7 @@
       <label for="setupKey">Chave de configuração</label>
       <input id="setupKey" name="setupKey" type="password" autocomplete="off" required aria-invalid={refused?.wrongKey} aria-describedby={refused?.wrongKey ? 'setupKey-hint' : undefined} />
       {#if refused?.wrongKey}<p class="hint" id="setupKey-hint" role="alert">A chave está errada.</p>{/if}
-      {#each inputs as { title, rows } (title)}
+      {#each inputs as { who, title, rows } (who)}
         <fieldset>
           <legend>{title}</legend>
           {#each rows as { name, label, type, required, hint, value, wrong } (name)}
@@ -52,6 +55,11 @@
             <input id={name} {name} {type} {required} {value} autocomplete="off" aria-invalid={wrong} aria-describedby={wrong ? `${name}-hint` : undefined} />
             {#if wrong}<p class="hint" id="{name}-hint" role="alert">{hint}</p>{/if}
           {/each}
+          {#if who === 'owner'}
+            <label for="ownerPassword">Senha para avisar o roubo</label>
+            <input id="ownerPassword" name="ownerPassword" type="password" autocomplete="off" required minlength="8" maxlength="100" aria-invalid={wrongPassword} aria-describedby="ownerPassword-hint" />
+            <p class={wrongPassword ? 'hint' : 'note'} id="ownerPassword-hint" role={wrongPassword ? 'alert' : undefined}>Use de 8 a 100 letras, números ou sinais. Com ela, o dono avisa o roubo de qualquer celular.</p>
+          {/if}
         </fieldset>
       {/each}
       <button>Mostrar o código QR</button>
@@ -68,6 +76,7 @@
   input { box-sizing: border-box; width: 100%; padding: 0.75rem; font: inherit; border: 1px solid #767676; border-radius: 0.25rem; }
   input[aria-invalid='true'] { border-color: #b00020; }
   .hint { margin: 0.25rem 0 0; color: #b00020; }
+  .note { margin: 0.25rem 0 0; }
   button { width: 100%; padding: 1rem; font: inherit; font-weight: 600; color: #fff; background: #1a1a1a; border: 0; border-radius: 0.5rem; cursor: pointer; }
   svg { display: block; width: 100%; max-width: 24rem; margin: 0 auto; }
 </style>
