@@ -59,6 +59,14 @@
     }
   }
 
+  /** Takes the phones off the screen without asking the relay, which may not answer. */
+  function forget() {
+    // Any answer still on its way is out of date.
+    asked += 1;
+    shown = asked;
+    signedIn = null;
+  }
+
   $effect(() => {
     if (!needsRefresh) return;
     const timer = setInterval(refresh, REFRESH_MS);
@@ -66,7 +74,7 @@
   });
 
   /** Sends a form without leaving the page, and says so when no answer comes. */
-  const send: SubmitFunction = ({ controller }) => {
+  const send: SubmitFunction = ({ action, controller }) => {
     isSending = true;
     hasNoAnswer = false;
     const giveUp = (reason: unknown) => {
@@ -81,7 +89,8 @@
     return async ({ result, update }) => {
       clearTimeout(timer);
       if (result.type === 'error') return giveUp(result.error);
-      if (result.type === 'redirect' && signedIn !== null) await refresh();
+      if (result.type === 'redirect' && action.search === '?/signOut') forget();
+      else if (result.type === 'redirect' && signedIn !== null) await refresh();
       else await update();
       isSending = false;
     };

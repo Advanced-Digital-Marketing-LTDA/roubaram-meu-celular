@@ -85,6 +85,28 @@ test('a stranger who uses up their tries does not lock the owner out', async ({ 
   await expect(button(page, 'stolen')).toBeVisible();
 });
 
+test('signing out hides the phones at once, and a late answer does not bring them back', async ({ page, request }) => {
+  const phone = await pairedPhone(page, request);
+  await signInOwner(page, phone.ownerPhone, ownerPassword);
+  await button(page, 'stolen').click();
+  await expect(status(page)).toHaveAttribute('data-command', 'stolen');
+  const { promise: held, resolve: hold } = Promise.withResolvers<() => Promise<void>>();
+  await page.route('**/phones.json', async route => {
+    const response = await route.fetch();
+    hold(() => route.fulfill({ response }));
+  });
+  const letAnswerIn = await held;
+  await button(page, 'signOut').click();
+  await expect(page.locator('#ownerPhone')).toBeVisible();
+  await letAnswerIn();
+  await page.waitForTimeout(500);
+  await expect(page.locator('[data-phone]')).toHaveCount(0);
+
+  await page.unroute('**/phones.json');
+  await signInOwner(page, phone.ownerPhone, ownerPassword);
+  await expect(status(page)).toHaveAttribute('data-command', 'stolen');
+});
+
 test('a number that is no contact gets no SMS', async ({ page, request }) => {
   const number = newNumber();
   await askForCode(page, number);
