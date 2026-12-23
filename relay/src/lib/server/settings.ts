@@ -32,3 +32,6 @@ function required(name: string): string {
 
 /** The header that gives a visitor's address. Without it every visitor behind the proxy would share the limits on guessing. */
 export const addressHeader = () => required('ADDRESS_HEADER');
+
+/** The Twilio account that sends the relay's SMS. */
+export const twilio = () => ({ accountSid: required('TWILIO_ACCOUNT_SID'), authToken: required('TWILIO_AUTH_TOKEN'), from: required('TWILIO_FROM_NUMBER') });
