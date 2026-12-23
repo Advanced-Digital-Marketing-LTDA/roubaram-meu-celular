@@ -46,14 +46,14 @@ describe('phonesOf', () => {
     const asContact = { role: 'contact', phone: '+5511900000001' } as const;
     expect(phonesOf(db, owner).map(phone => phone.phoneId)).toEqual(['ana-new', 'ana-old']);
     expect(phonesOf(db, asContact).map(phone => phone.phoneId)).toEqual(['rui']);
-    expect(() => giveCommand(db, asContact, 'ana-new', 'stop', 1)).toThrow(refusal(403, 'Phone is not one of this person'));
+    expect(() => giveCommand(db, asContact, { phoneId: 'ana-new', command: 'stop' }, 1)).toThrow(refusal(403, 'Phone is not one of this person'));
   });
 
   it('shows the newest command and when the phone got it', () => {
     const phone = { phoneId: 'ana-new', ownerName: 'Ana', pairedAt: 20 };
     expect(phonesOf(db, owner)[0]).toEqual({ ...phone, command: null, givenAt: null, receivedAt: null });
-    giveCommand(db, owner, 'ana-new', 'stolen', 100);
-    giveCommand(db, contact, 'ana-new', 'stop', 200);
+    giveCommand(db, owner, { phoneId: 'ana-new', command: 'stolen' }, 100);
+    giveCommand(db, contact, { phoneId: 'ana-new', command: 'stop' }, 200);
     expect(phonesOf(db, owner)[0]).toEqual({ ...phone, command: 'stop', givenAt: 200, receivedAt: null });
     noteReceived(db, 'ana-new', 1, 250);
     expect(phonesOf(db, owner)[0]).toMatchObject({ receivedAt: null });
@@ -66,9 +66,9 @@ describe('phonesOf', () => {
 
 describe('giveCommand', () => {
   it('keeps who gave each command', () => {
-    giveCommand(db, owner, 'ana-new', 'stolen', 100);
-    giveCommand(db, contact, 'bia', 'stolen', 200);
-    giveCommand(db, contact, 'bia', 'stop', 300);
+    giveCommand(db, owner, { phoneId: 'ana-new', command: 'stolen' }, 100);
+    giveCommand(db, contact, { phoneId: 'bia', command: 'stolen' }, 200);
+    giveCommand(db, contact, { phoneId: 'bia', command: 'stop' }, 300);
     saveOwner(db, person('Bia', '+5511900000003'), person('Outro', CONTACT), 2);
     expect(stored()).toEqual([
       { phone_id: 'ana-new', command: 'stolen', role: 'owner', name: 'Ana', given_at: 100 },
@@ -78,12 +78,12 @@ describe('giveCommand', () => {
   });
 
   it('does not let an owner stop, because the password can be forced out of them', () => {
-    expect(() => giveCommand(db, owner, 'ana-new', 'stop', 100)).toThrow(refusal(403, 'Only the trusted contact can stop'));
+    expect(() => giveCommand(db, owner, { phoneId: 'ana-new', command: 'stop' }, 100)).toThrow(refusal(403, 'Only the trusted contact can stop'));
     expect(stored()).toEqual([]);
   });
 
   it.each(['leo', 'none', ''])('refuses the phone %j, which is not theirs', phoneId => {
-    for (const giver of [owner, contact]) expect(() => giveCommand(db, giver, phoneId, 'stolen', 100)).toThrow(refusal(403, 'Phone is not one of this person'));
+    for (const giver of [owner, contact]) expect(() => giveCommand(db, giver, { phoneId, command: 'stolen' }, 100)).toThrow(refusal(403, 'Phone is not one of this person'));
     expect(stored()).toEqual([]);
   });
 });
@@ -100,13 +100,13 @@ describe('readAfter', () => {
 
 describe('noteReceived', () => {
   it('refuses the id of a command another phone got, or of none', () => {
-    giveCommand(db, contact, 'bia', 'stolen', 100);
+    giveCommand(db, contact, { phoneId: 'bia', command: 'stolen' }, 100);
     for (const after of [1, 2]) expect(() => noteReceived(db, 'ana-new', after, 200)).toThrow(refusal(400, 'Last command id is not one of this phone'));
     expect(phonesOf(db, contact)[1]).toMatchObject({ phoneId: 'bia', receivedAt: null });
   });
 
   it('notes nothing for a phone that has no command yet', () => {
-    giveCommand(db, owner, 'ana-new', 'stolen', 100);
+    giveCommand(db, owner, { phoneId: 'ana-new', command: 'stolen' }, 100);
     noteReceived(db, 'ana-new', 0, 200);
     expect(phonesOf(db, owner)[0]).toMatchObject({ receivedAt: null });
   });
@@ -114,8 +114,8 @@ describe('noteReceived', () => {
 
 describe('nextCommand', () => {
   it('gives the newest command at once, also again when its answer was lost', async () => {
-    giveCommand(db, contact, 'bia', 'stolen', 100);
-    giveCommand(db, contact, 'bia', 'stop', 200);
+    giveCommand(db, contact, { phoneId: 'bia', command: 'stolen' }, 100);
+    giveCommand(db, contact, { phoneId: 'bia', command: 'stop' }, 200);
     for (const after of [0, 1, 0]) expect(await nextCommand(db, 'bia', after, never)).toEqual({ commandId: 2, command: 'stop', givenAt: 200 });
   });
 
@@ -123,7 +123,7 @@ describe('nextCommand', () => {
     const end = new AbortController();
     const waiting = [nextCommand(db, 'bia', 0, never), nextCommand(db, 'bia', 0, never)];
     const other = nextCommand(db, 'leo', 0, end.signal);
-    giveCommand(db, contact, 'bia', 'stolen', 100);
+    giveCommand(db, contact, { phoneId: 'bia', command: 'stolen' }, 100);
     const command = { commandId: 1, command: 'stolen', givenAt: 100 };
     expect(await Promise.all(waiting)).toEqual([command, command]);
     end.abort();
@@ -131,7 +131,7 @@ describe('nextCommand', () => {
   });
 
   it('gives nothing when the wait ends first, or had ended before', async () => {
-    giveCommand(db, contact, 'bia', 'stolen', 100);
+    giveCommand(db, contact, { phoneId: 'bia', command: 'stolen' }, 100);
     expect(await nextCommand(db, 'bia', 1, AbortSignal.timeout(5))).toBeNull();
     expect(await nextCommand(db, 'bia', 1, AbortSignal.abort())).toBeNull();
   });

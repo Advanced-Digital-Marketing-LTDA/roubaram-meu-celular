@@ -28,9 +28,9 @@ it('asks Twilio to send the text to the number', async () => {
 });
 
 it.each([
-  ['{"code": 21211, "message": "+5511900000002 is not valid"}', 'Twilio refused the SMS with status 400 and error code 21211'],
-  ['{"code":21614}', 'Twilio refused the SMS with status 400 and error code 21614'],
-  ['<html>+5511900000002</html>', 'Twilio refused the SMS with status 400 and no error code']
+  ['{"code": 21211, "message": "+5511900000002 is not valid"}', 'Twilio refused the SMS with status 400, error code 21211'],
+  ['{"code":21614}', 'Twilio refused the SMS with status 400, error code 21614'],
+  ['<html>+5511900000002</html>', 'Twilio refused the SMS with status 400, error code missing']
 ])('fails without the phone number when Twilio answers %s', async (answer, message) => {
   send.mockResolvedValue(new Response(answer, { status: 400 }));
   await expect(sendSms('+5511900000002', 'Oi')).rejects.toEqual(new SmsRefused(message));

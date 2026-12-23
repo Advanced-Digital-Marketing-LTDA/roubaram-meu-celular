@@ -31,11 +31,11 @@ export const test = base.extend<Options & { browserProblems: string[] }>({
         // link, once the test moves to the next page. A page or icon that is missing still fails through the response check.
         // A fetch or XHR comes from the app's own code, so an aborted one is always a problem.
         const startedByBrowser = !['fetch', 'xhr'].includes(request.resourceType());
-        if (startedByBrowser && request.method() === 'GET' && request.failure()?.errorText === 'net::ERR_ABORTED') return;
-        if (losesNetwork) return;
+        const reason = String(request.failure()?.errorText);
+        if (startedByBrowser && `${request.method()} ${reason}` === 'GET net::ERR_ABORTED') return;
         // A browser with JavaScript off blocks each script the page names.
-        if (!javaScriptEnabled && request.failure()?.errorText === 'csp') return;
-        problems.push(`request failed: ${request.method()} ${request.url()} ${request.failure()?.errorText}`);
+        const isExpected = losesNetwork || (reason === 'csp' && !javaScriptEnabled);
+        if (!isExpected) problems.push(`request failed: ${request.method()} ${request.url()} ${reason}`);
       });
       page.on('response', response => {
         if (response.status() >= 400 && !isAllowed(allowedResponses, response.url(), response.status())) {

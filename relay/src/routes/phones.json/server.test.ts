@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { database } from '#lib/server/database.js';
 import { saveOwner } from '#lib/server/people.js';
-import { startSession } from '#lib/server/signin.js';
+import { startSession } from '#lib/server/sessions.js';
 import { GET } from './+server';
 
 const dir = mkdtempSync(join(tmpdir(), 'rmc-'));

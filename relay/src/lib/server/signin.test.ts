@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { prepareSchema } from './database';
 import { hashPassword } from './passwords';
 import { saveOwner } from './people';
-import { contactWith, dropCode, endSession, newCode, ownerWith, personWith, savePassword, startSession, type NewCode } from './signin';
+import { contactWith, dropCode, newCode, ownerWith, savePassword, type NewCode } from './signin';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -132,48 +132,5 @@ describe('sign-in codes', () => {
     dropCode(db, id);
     expect(contactWith(db, id, code, START)).toBeNull();
     expect(newCode(db, CONTACT, START)).not.toBeNull();
-  });
-});
-
-describe('sessions', () => {
-  const owner = () => ({ role: 'owner', ownerId }) as const;
-  const contact = { role: 'contact', phone: CONTACT } as const;
-
-  it('keeps each person signed in for 12 hours, and stores no token', () => {
-    for (const signedIn of [owner(), contact]) {
-      const token = startSession(db, signedIn, START);
-      expect(personWith(db, token, START + 12 * HOUR - 1)).toEqual(signedIn);
-      expect(personWith(db, token, START + 12 * HOUR)).toBeNull();
-      expect(JSON.stringify(db.prepare('SELECT * FROM sessions').all())).not.toContain(token);
-    }
-  });
-
-  it('knows nobody without a token or by an unknown one', () => {
-    startSession(db, contact, START);
-    expect(personWith(db, undefined, START)).toBeNull();
-    expect(personWith(db, 'other', START)).toBeNull();
-  });
-
-  it('ends only the session that is signed out', () => {
-    const [first, second] = [startSession(db, contact, START), startSession(db, contact, START)];
-    endSession(db, first);
-    expect(personWith(db, first, START)).toBeNull();
-    expect(personWith(db, second, START)).toEqual(contact);
-  });
-
-  it('shuts out a contact who was replaced, and the owner whose password was set again', async () => {
-    const other = saveOwner(db, person('+5511900000005'), person('+5511900000006'), 1);
-    const tokens = [startSession(db, owner(), START), startSession(db, contact, START), startSession(db, { role: 'owner', ownerId: other }, START)];
-    saveOwner(db, person(OWNER), person('+5511900000003'), 2);
-    savePassword(db, ownerId, await hashPassword('senha bem nova'));
-    expect(tokens.map(token => personWith(db, token, START))).toEqual([null, null, { role: 'owner', ownerId: other }]);
-    expect(await ownerWith(db, OWNER, PASSWORD, START)).toBe('wrong');
-    expect(await ownerWith(db, OWNER, 'senha bem nova', START)).toEqual(owner());
-  });
-
-  it('removes expired sessions when another starts', () => {
-    startSession(db, contact, START);
-    startSession(db, contact, START + 12 * HOUR);
-    expect(db.prepare('SELECT count(*) AS n FROM sessions').get()).toEqual({ n: 1 });
   });
 });

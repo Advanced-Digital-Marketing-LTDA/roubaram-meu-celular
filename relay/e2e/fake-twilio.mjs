@@ -7,14 +7,18 @@ import { text } from 'node:stream/consumers';
 
 const { TWILIO_ACCOUNT_SID: account, TWILIO_AUTH_TOKEN: token, TWILIO_FROM_NUMBER: from } = process.env;
 if (!account || !token || !from) throw new Error('Set the TWILIO_ variables the relay was given');
-const signedIn = `Basic ${Buffer.from(`${account}:${token}`).toString('base64')}`;
+const key = Buffer.from(`${account}:${token}`).toString('base64');
 const messages = new Map();
 
 createServer({ key: readFileSync('/certs/key.pem'), cert: readFileSync('/certs/cert.pem') }, async (request, response) => {
   const sent = new URLSearchParams(await text(request));
-  const isMessage = request.method === 'POST' && request.url === `/2010-04-01/Accounts/${account}/Messages.json`;
-  if (!isMessage || request.headers.authorization !== signedIn || sent.get('From') !== from) {
-    console.error(`Refused ${request.method} ${request.url}: signed in ${request.headers.authorization === signedIn}, from ${sent.get('From')}`);
+  const checks = {
+    isMessage: request.method === 'POST' && request.url === `/2010-04-01/Accounts/${account}/Messages.json`,
+    isSignedIn: request.headers.authorization === `Basic ${key}`,
+    isFromRelay: sent.get('From') === from
+  };
+  if (Object.values(checks).includes(false)) {
+    console.error('Refused a request', checks);
     response.writeHead(400).end('{"code": 20001}');
     return;
   }

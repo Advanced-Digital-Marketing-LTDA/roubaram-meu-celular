@@ -1,7 +1,7 @@
 import type { Cookies } from '@sveltejs/kit';
 import { phonesOf } from './commands.js';
 import { database } from './database.js';
-import { personWith, type Person } from './signin.js';
+import { personWith, type Person } from './sessions.js';
 
 export const COOKIE = 'rmc-session';
 /** For every answer that depends on who is signed in. */

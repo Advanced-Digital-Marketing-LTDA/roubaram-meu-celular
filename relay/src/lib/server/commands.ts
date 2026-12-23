@@ -2,26 +2,26 @@ import { EventEmitter, once } from 'node:events';
 import type { DatabaseSync } from 'node:sqlite';
 import { inTransaction } from './database.js';
 import { refuse } from './refusals.js';
-import type { Person } from './signin.js';
+import type { Person } from './sessions.js';
 
 export type Command = 'stolen' | 'stop';
 
 /** A command as the phone gets it. */
-export interface GivenCommand {
+export type GivenCommand = {
   commandId: number;
   command: Command;
   givenAt: number;
-}
+};
 
 /** A phone as the page shows it, with its newest command. */
-export interface ListedPhone {
+export type ListedPhone = {
   phoneId: string;
   ownerName: string;
   pairedAt: number;
   command: Command | null;
   givenAt: number | null;
   receivedAt: number | null;
-}
+};
 
 /** Rings with a phone's id when it gets a command. Each waiting phone listens, so there is no limit on listeners. */
 const bell = new EventEmitter().setMaxListeners(0);
@@ -37,7 +37,7 @@ export function phonesOf(db: DatabaseSync, person: Person): ListedPhone[] {
        WHERE ${column} = ? ORDER BY paired_at DESC, phones.id`
     )
     .all(value)
-    .map(row => ({ ...row }) as unknown as ListedPhone);
+    .map(row => ({ ...row }) as ListedPhone);
 }
 
 /** The name of whoever gives the command, kept as it is now, because the contact can change later. */
@@ -50,7 +50,7 @@ function giverName(db: DatabaseSync, { role }: Person, phoneId: string): string 
  * Gives a phone a command, and wakes the phone if it is waiting. An owner cannot stop: whoever holds the stolen phone may
  * have forced the password out of its owner.
  */
-export function giveCommand(db: DatabaseSync, person: Person, phoneId: string, command: Command, now: number): void {
+export function giveCommand(db: DatabaseSync, person: Person, { phoneId, command }: { phoneId: string; command: Command }, now: number): void {
   if (command === 'stop' && person.role !== 'contact') return refuse(403, 'Only the trusted contact can stop');
   inTransaction(db, () => {
     if (!phonesOf(db, person).some(phone => phone.phoneId === phoneId)) return refuse(403, 'Phone is not one of this person');
@@ -75,7 +75,7 @@ export function noteReceived(db: DatabaseSync, phoneId: string, after: number, n
 /** The phone's newest command if it is newer than `after`, or null. */
 function newerThan(db: DatabaseSync, phoneId: string, after: number): GivenCommand | null {
   const command = db.prepare('SELECT id AS commandId, command, given_at AS givenAt FROM commands WHERE phone_id = ? AND id > ? ORDER BY id DESC LIMIT 1').get(phoneId, after);
-  return command === undefined ? null : ({ ...command } as unknown as GivenCommand);
+  return command === undefined ? null : ({ ...command } as GivenCommand);
 }
 
 /** The phone's newest command if it is newer than `after`; if not, waits for one until the signal ends the wait. */

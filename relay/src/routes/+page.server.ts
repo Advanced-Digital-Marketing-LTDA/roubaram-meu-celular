@@ -4,7 +4,8 @@ import { database } from '#lib/server/database.js';
 import { errorEntry, logError } from '#lib/server/log.js';
 import { phoneNumber } from '#lib/server/people.js';
 import { contextOf, logRefusal } from '#lib/server/refusals.js';
-import { contactWith, dropCode, endSession, newCode, ownerWith, SESSION_SECONDS, startSession, type Person } from '#lib/server/signin.js';
+import { endSession, SESSION_SECONDS, startSession, type Person } from '#lib/server/sessions.js';
+import { contactWith, dropCode, newCode, ownerWith } from '#lib/server/signin.js';
 import { sendSms, SmsRefused } from '#lib/server/sms.js';
 import { COOKIE, shownTo, UNCACHED, visitor } from '#lib/server/visitor.js';
 
@@ -30,7 +31,7 @@ const give = (command: Command) => async (event: RequestEvent) => {
   const form = await event.request.formData();
   const person = visitor(event.cookies);
   if (person === null) return refused(event, 401, 'Not signed in', { form: null, problem: 'signedOut', phone: '' });
-  giveCommand(database(), person, typedText(form.get('phoneId')), command, Date.now());
+  giveCommand(database(), person, { phoneId: typedText(form.get('phoneId')), command }, Date.now());
   redirect(303, '/');
 };
 
