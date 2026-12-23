@@ -19,7 +19,7 @@ const person = (name: string, phone: string) => ({ name, phone, whatsapp: null, 
 const dir = mkdtempSync(join(tmpdir(), 'rmc-'));
 let jar: Map<string, string>;
 let setCookie: ReturnType<typeof vi.fn>;
-const dropCookie = vi.fn((name: string, _options: { path: string }) => jar.delete(name));
+const dropCookie = vi.fn((name: string) => jar.delete(name));
 let write: ReturnType<typeof vi.spyOn>;
 
 beforeAll(async () => {
@@ -50,14 +50,15 @@ function submit(action: Action, fields: Record<string, string | File> = {}) {
   const body = new FormData();
   for (const [name, value] of Object.entries(fields)) body.set(name, value);
   const url = new URL(`https://relay.example/?/${action}`);
-  return Promise.resolve().then(() => actions[action]({ request: new Request(url, { method: 'POST', body }), url, cookies: cookies() } as Parameters<typeof actions.owner>[0]));
+  const { [action]: run } = actions;
+  return Promise.resolve().then(() => run({ request: new Request(url, { method: 'POST', body }), url, cookies: cookies() } as Parameters<typeof actions.owner>[0]));
 }
 const setHeaders = vi.fn();
 const shown = () => load({ cookies: cookies(), setHeaders }).signedIn;
 const logs = () => write.mock.calls.map((call: unknown[]) => JSON.parse(String(call[0])));
 const goesHome = { status: 303, location: '/' };
 const signInOwner = () => expect(submit('owner', { phone: '+55 11 90000-0001', password: PASSWORD })).rejects.toMatchObject(goesHome);
-const sentCode = () => String(/codigo e (\d{6})\./.exec(sms.mock.calls.at(-1)![1])?.[1]);
+const sentCode = () => String(/codigo e (\d{6})\./.exec(String(sms.mock.calls.at(-1)))?.[1]);
 
 async function signInContact() {
   const result = await submit('code', { phone: CONTACT }) as { codeId: string };
@@ -92,7 +93,7 @@ it('signs the contact in with the code from the SMS, who can also stop', async (
 
 it('signs out here and on the relay', async () => {
   await signInOwner();
-  const token = jar.get('rmc-session')!;
+  const token = String(jar.get('rmc-session'));
   await expect(submit('signOut')).rejects.toMatchObject(goesHome);
   expect(jar.size).toBe(0);
   expect(dropCookie).toHaveBeenCalledWith('rmc-session', { path: '/' });

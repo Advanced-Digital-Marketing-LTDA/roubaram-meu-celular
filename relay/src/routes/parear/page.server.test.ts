@@ -44,7 +44,9 @@ const logs = () => write.mock.calls.map((call: unknown[]) => JSON.parse(String(c
 
 it('refuses a wrong setup key, stores nothing and never sends the key back', async () => {
   const result = await submit({ ...typed, setupKey: 'wrong', contactPhone: '1' });
-  const { setupKey, ownerPassword, ...values } = { ...typed, contactPhone: '1' };
+  const values: Partial<typeof typed> = { ...typed, contactPhone: '1' };
+  delete values.setupKey;
+  delete values.ownerPassword;
   expect(result).toMatchObject({ status: 403, data: { wrongKey: true, invalid: [], values } });
   expect(JSON.stringify(result)).not.toContain('wrong"');
   expect(rows('owners')).toEqual([]);

@@ -88,8 +88,7 @@ export const actions = {
   stop: give('stop'),
 
   signOut: ({ cookies }: RequestEvent) => {
-    const token = cookies.get(COOKIE);
-    if (token !== undefined) endSession(database(), token);
+    endSession(database(), String(cookies.get(COOKIE)));
     cookies.delete(COOKIE, { path: '/' });
     redirect(303, '/');
   }
