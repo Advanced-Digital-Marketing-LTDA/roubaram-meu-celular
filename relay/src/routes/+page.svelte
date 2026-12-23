@@ -35,7 +35,11 @@
   const isWaiting = $derived(signedIn?.phones.some(({ command, receivedAt }) => command !== null && receivedAt === null));
   const needsRefresh = $derived(signedIn !== null && (isWaiting || hasNoAnswer || isOffline));
 
+  /** Whether the phones on the screen show that the last form went through, although no answer came. */
+  let wentThrough = () => false;
+
   let asked = 0;
+  /** The newest refresh that has ended, with an answer or without one. */
   let shown = 0;
   /** Asks for the phones again. SvelteKit's own refresh would put an error page in place of the buttons when it fails. */
   async function refresh() {
@@ -52,9 +56,12 @@
       shown = current;
       signedIn = fresh.signedIn;
       isOffline = false;
+      if (wentThrough()) hasNoAnswer = false;
     } catch (error) {
       console.error(error);
-      if (current >= shown) isOffline = true;
+      if (current < shown) return;
+      shown = current;
+      isOffline = true;
     } finally {
       clearTimeout(timer);
     }
@@ -76,9 +83,16 @@
   });
 
   /** Sends a form without leaving the page, and says so when no answer comes. */
-  const send: SubmitFunction = ({ action, controller }) => {
+  const send: SubmitFunction = ({ action, controller, formData }) => {
     isSending = true;
     hasNoAnswer = false;
+    const lastCommand = () => signedIn?.phones.find(({ phoneId }) => phoneId === formData.get('phoneId'));
+    const before = lastCommand()?.givenAt;
+    wentThrough = () => {
+      if (action.search === '?/signOut') return signedIn === null;
+      const last = lastCommand();
+      return action.search === `?/${last?.command}` && last?.givenAt !== before;
+    };
     const giveUp = (reason: unknown) => {
       console.error('The relay did not confirm:', reason);
       isSending = false;

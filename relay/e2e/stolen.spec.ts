@@ -37,6 +37,12 @@ async function signInOwner(page: Page, phone: string, password: string) {
 /** Once the page has a later answer, it has dealt with every earlier one. */
 const settled = (page: Page) => page.evaluate(async () => (await fetch('/healthz')).text());
 
+/** The relay gets the form, but the page never gets the answer. */
+const loseAnswer = (page: Page, action: string) => page.route(`**/?/${action}`, async route => {
+  await route.fetch();
+  await route.abort();
+});
+
 /** Pairs a phone and signs its owner in. */
 async function signedInOwner(page: Page, request: APIRequestContext) {
   const phone = await pairedPhone(page, request);
@@ -137,13 +143,18 @@ test.describe('refusals', () => {
     await settled(page);
     expect(await page.locator('#offline').count()).toBe(1);
 
-    const last = page.waitForRequest('**/phones.json');
-    await page.clock.runFor(5000);
-    await last;
+    await page.clock.runFor(15_000);
+    await expect.poll(() => held.length).toBe(7);
+    const [older, failed, newest] = held.slice(4);
+    await failed.route.abort();
+    await settled(page);
+    await older.route.fulfill({ response: await older.response });
+    await settled(page);
+    expect(await page.locator('#offline').count()).toBe(1);
+
     await button(page, 'signOut').click();
     await expect(page.locator('#ownerPhone')).toBeVisible();
-    const [, , , , late] = held;
-    await late.route.fulfill({ response: await late.response });
+    await newest.route.fulfill({ response: await newest.response });
     await page.unroute('**/phones.json');
     await settled(page);
     await expect(page.locator('[data-phone]')).toHaveCount(0);
@@ -186,9 +197,9 @@ test.describe('refusals', () => {
 });
 
 test.describe('no answer', () => {
-  test.use({ lostRequests: ['/?/stolen', '/phones.json'], expectedLog: /^(TypeError: Failed to fetch|The relay did not confirm)/ });
+  test.use({ lostRequests: ['/?/stolen', '/?/signOut', '/phones.json'], expectedLog: /^(TypeError: Failed to fetch|The relay did not confirm)/ });
 
-  test('a press without an answer says so and keeps the buttons, and a lost refresh does not stop the page', async ({ page, request }) => {
+  test('a press without an answer says so until the page sees that it went through, and a lost refresh does not stop the page', async ({ page, request }) => {
     const phone = await signedInOwner(page, request);
 
     await page.route('**/?/stolen', route => route.abort());
@@ -196,8 +207,9 @@ test.describe('no answer', () => {
     await expect(page.locator('#no-answer')).toBeVisible();
     await expect(status(page)).toHaveCount(0);
     await page.unroute('**/?/stolen');
+    await loseAnswer(page, 'stolen');
     await button(page, 'stolen').click();
-    await expect(status(page)).toHaveAttribute('data-received', 'false');
+    await expect(status(page)).toHaveAttribute('data-received', 'false', { timeout: 10_000 });
     await expect(page.locator('#no-answer')).toHaveCount(0);
 
     await page.context().setOffline(true);
@@ -210,6 +222,11 @@ test.describe('no answer', () => {
     await expect(page.locator('#offline')).toHaveCount(0);
     await button(page, 'stolen').click();
     expect((await held).status()).toBe(200);
+
+    await loseAnswer(page, 'signOut');
+    await button(page, 'signOut').click();
+    await expect(page.locator('#ownerPhone')).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('#no-answer')).toHaveCount(0);
   });
 
   test('a press the relay leaves unanswered is given up after 20 seconds and logged', async ({ page, request }) => {
