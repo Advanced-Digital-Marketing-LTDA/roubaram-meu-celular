@@ -5,6 +5,8 @@ type AllowedResponse = { path: string; status: number };
 type Options = {
   /** Error responses a test expects, each for one path, such as a 404 on a missing page; any other status of 400 or more fails it. */
   allowedResponses: AllowedResponse[];
+  /** Set by a test that cuts the network itself: lost requests, and what the page logs about them, are then expected. */
+  losesNetwork: boolean;
 };
 
 const isAllowed = (allowed: AllowedResponse[], url: string, status: number) =>
@@ -13,12 +15,13 @@ const isAllowed = (allowed: AllowedResponse[], url: string, status: number) =>
 /** Fails any test whose page throws, logs a console error, loses a request or gets an unexpected error response. */
 export const test = base.extend<Options & { browserProblems: string[] }>({
   allowedResponses: [[], { option: true }],
+  losesNetwork: [false, { option: true }],
   browserProblems: [
-    async ({ page, allowedResponses, javaScriptEnabled }, use) => {
+    async ({ page, allowedResponses, losesNetwork, javaScriptEnabled }, use) => {
       const problems: string[] = [];
       page.on('pageerror', error => problems.push(`page error: ${error.stack ?? error.message}`));
       page.on('console', message => {
-        if (message.type() !== 'error') return;
+        if (message.type() !== 'error' || losesNetwork) return;
         const status = /status of (\d{3})/.exec(message.text())?.[1];
         if (status && isAllowed(allowedResponses, message.location().url, Number(status))) return;
         problems.push(`console error: ${message.text()} at ${message.location().url}`);
@@ -29,6 +32,7 @@ export const test = base.extend<Options & { browserProblems: string[] }>({
         // A fetch or XHR comes from the app's own code, so an aborted one is always a problem.
         const startedByBrowser = !['fetch', 'xhr'].includes(request.resourceType());
         if (startedByBrowser && request.method() === 'GET' && request.failure()?.errorText === 'net::ERR_ABORTED') return;
+        if (losesNetwork) return;
         // A browser with JavaScript off blocks each script the page names.
         if (!javaScriptEnabled && request.failure()?.errorText === 'csp') return;
         problems.push(`request failed: ${request.method()} ${request.url()} ${request.failure()?.errorText}`);

@@ -14,6 +14,7 @@ createServer({ key: readFileSync('/certs/key.pem'), cert: readFileSync('/certs/c
   const sent = new URLSearchParams(await text(request));
   const isMessage = request.method === 'POST' && request.url === `/2010-04-01/Accounts/${account}/Messages.json`;
   if (!isMessage || request.headers.authorization !== signedIn || sent.get('From') !== from) {
+    console.error(`Refused ${request.method} ${request.url}: signed in ${request.headers.authorization === signedIn}, from ${sent.get('From')}`);
     response.writeHead(400).end('{"code": 20001}');
     return;
   }

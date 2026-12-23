@@ -21,6 +21,9 @@ beforeAll(() => {
   vi.stubEnv('DATA_DIR', dir);
   vi.stubEnv('SETUP_KEY', KEY);
   vi.stubEnv('ORIGIN', 'https://relay.example');
+  vi.stubEnv('TWILIO_ACCOUNT_SID', 'account');
+  vi.stubEnv('TWILIO_AUTH_TOKEN', 'token');
+  vi.stubEnv('TWILIO_FROM_NUMBER', '+15550000000');
 });
 beforeEach(() => { write = vi.spyOn(process.stderr, 'write').mockReturnValue(true); });
 afterEach(() => vi.restoreAllMocks());
@@ -48,12 +51,16 @@ it('refuses a wrong setup key, stores nothing and never sends the key back', asy
   expect(logs()).toEqual([expect.objectContaining({ status: 403, path: '/parear', message: 'Setup key is wrong' })]);
 });
 
-it('stores nothing when ORIGIN is missing', async () => {
-  vi.stubEnv('ORIGIN', undefined);
+it.each([
+  ['ORIGIN', 'https://relay.example'],
+  // Found here, not when the contact signs in during a theft.
+  ['TWILIO_AUTH_TOKEN', 'token']
+])('stores nothing when %s is missing', async (name, value) => {
+  vi.stubEnv(name, undefined);
   try {
-    await expect(submit(typed)).rejects.toThrow('ORIGIN');
+    await expect(submit(typed)).rejects.toThrow(name);
   } finally {
-    vi.stubEnv('ORIGIN', 'https://relay.example');
+    vi.stubEnv(name, value);
   }
   expect(rows('owners')).toEqual([]);
   expect(rows('pairing_codes')).toEqual([]);

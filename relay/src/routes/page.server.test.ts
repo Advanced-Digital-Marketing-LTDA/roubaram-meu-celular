@@ -7,10 +7,10 @@ import { database } from '#lib/server/database.js';
 import { hashPassword } from '#lib/server/passwords.js';
 import { saveOwner } from '#lib/server/people.js';
 import { savePassword } from '#lib/server/signin.js';
-import { sendSms } from '#lib/server/sms.js';
+import { sendSms, SmsRefused } from '#lib/server/sms.js';
 import { actions, load } from './+page.server';
 
-vi.mock('#lib/server/sms.js', () => ({ sendSms: vi.fn() }));
+vi.mock('#lib/server/sms.js', async importOriginal => ({ ...(await importOriginal<object>()), sendSms: vi.fn() }));
 const sms = vi.mocked(sendSms);
 const OWNER = '+5511900000001';
 const CONTACT = '+5511900000002';
@@ -125,16 +125,36 @@ it('says when a number has tried too many passwords', async () => {
 
 it('answers alike for a number that is no contact, and sends it nothing', async () => {
   for (const phone of [CONTACT, '+5511900000009']) {
-    expect(await submit('code', { phone })).toEqual({ form: 'contact', phone, codeId: expect.any(String), problem: undefined });
+    expect(await submit('code', { phone })).toEqual({ form: 'contact', phone, codeId: expect.any(String), problem: undefined, errorId: undefined });
     expect(await submit('code', { phone })).toMatchObject({ status: 429, data: { problem: 'tooManyCodes', phone } });
     expect(logs().at(-1)).toMatchObject({ status: 429, message: 'Too many sign-in codes' });
   }
   expect(sms).toHaveBeenCalledOnce();
 });
 
-it('logs an SMS that failed, and lets the contact ask again at once', async () => {
-  sms.mockRejectedValueOnce(new Error('Twilio is down'));
-  expect(await submit('code', { phone: CONTACT })).toMatchObject({ status: 502, data: { form: 'contact', problem: 'notSent', phone: CONTACT } });
-  expect(logs()).toEqual([expect.objectContaining({ level: 'error', kind: 'app', status: 502, name: 'Error', message: 'Twilio is down' })]);
+it('logs an SMS that Twilio refused, and lets the contact ask again at once', async () => {
+  sms.mockRejectedValueOnce(new SmsRefused('Twilio refused it'));
+  const result = await submit('code', { phone: CONTACT });
+  expect(result).toMatchObject({ status: 502, data: { form: 'contact', problem: 'notSent', phone: CONTACT, codeId: undefined } });
+  expect(logs()).toEqual([expect.objectContaining({ level: 'error', kind: 'app', status: 502, message: 'Twilio refused it', id: (result as { data: { errorId: string } }).data.errorId })]);
   await signInContact();
+});
+
+it('keeps the code when Twilio gave no answer, because the SMS may arrive', async () => {
+  sms.mockRejectedValueOnce(new Error('Twilio gave no answer'));
+  const result = await submit('code', { phone: CONTACT }) as unknown as { status: number; data: { codeId: string } };
+  expect(result).toMatchObject({ status: 502, data: { problem: 'unconfirmed', codeId: expect.any(String), errorId: logs()[0].id } });
+  expect(await submit('code', { phone: CONTACT })).toMatchObject({ status: 429 });
+  await expect(submit('contact', { phone: CONTACT, codeId: result.data.codeId, code: sentCode() })).rejects.toMatchObject(goesHome);
+});
+
+it('logs why the SMS failed even if the code cannot be dropped', async () => {
+  sms.mockRejectedValueOnce(new SmsRefused('Twilio refused it'));
+  database().exec("CREATE TRIGGER stop BEFORE DELETE ON sign_in_codes BEGIN SELECT RAISE(ABORT, 'disk problem'); END");
+  try {
+    await expect(submit('code', { phone: CONTACT })).rejects.toThrow('disk problem');
+  } finally {
+    database().exec('DROP TRIGGER stop');
+  }
+  expect(logs()).toEqual([expect.objectContaining({ message: 'Twilio refused it' })]);
 });

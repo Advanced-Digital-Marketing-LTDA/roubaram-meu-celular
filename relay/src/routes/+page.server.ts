@@ -1,22 +1,21 @@
 import { fail, redirect, type RequestEvent } from '@sveltejs/kit';
-import { giveCommand, phonesOf, type Command } from '#lib/server/commands.js';
+import { giveCommand, type Command } from '#lib/server/commands.js';
 import { database } from '#lib/server/database.js';
 import { errorEntry, logError } from '#lib/server/log.js';
 import { phoneNumber } from '#lib/server/people.js';
 import { contextOf, logRefusal } from '#lib/server/refusals.js';
-import { contactWith, dropCode, endSession, newCode, ownerWith, personWith, SESSION_SECONDS, startSession, type Person } from '#lib/server/signin.js';
-import { sendSms } from '#lib/server/sms.js';
+import { contactWith, dropCode, endSession, newCode, ownerWith, SESSION_SECONDS, startSession, type Person } from '#lib/server/signin.js';
+import { sendSms, SmsRefused } from '#lib/server/sms.js';
+import { COOKIE, shownTo, UNCACHED, visitor } from '#lib/server/visitor.js';
 
-const COOKIE = 'rmc-session';
-
-type Problem = 'number' | 'password' | 'tooManyTries' | 'tooManyCodes' | 'notSent' | 'code' | 'signedOut';
+type Problem = 'number' | 'password' | 'tooManyTries' | 'tooManyCodes' | 'notSent' | 'unconfirmed' | 'code' | 'signedOut';
 /** The form a problem is about, or null for the whole page. */
 type Form = 'owner' | 'contact' | null;
 
 /** The page's forms and what was typed in them. A password or code is never sent back. */
 const refused = (event: RequestEvent, status: number, reason: string, shown: { form: Form; problem: Problem; phone: string; codeId?: string }) => {
   logRefusal(event, status, reason);
-  return fail(status, { codeId: undefined, ...shown });
+  return fail(status, { codeId: undefined, errorId: undefined, ...shown });
 };
 
 const typedText = (value: FormDataEntryValue | null) => (typeof value === 'string' ? value : '');
@@ -29,18 +28,15 @@ function signIn({ cookies }: RequestEvent, person: Person): never {
 /** An action that gives the phone named in the form a command. */
 const give = (command: Command) => async (event: RequestEvent) => {
   const form = await event.request.formData();
-  const db = database();
-  const person = personWith(db, event.cookies.get(COOKIE), Date.now());
+  const person = visitor(event.cookies);
   if (person === null) return refused(event, 401, 'Not signed in', { form: null, problem: 'signedOut', phone: '' });
-  giveCommand(db, person, typedText(form.get('phoneId')), command, Date.now());
+  giveCommand(database(), person, typedText(form.get('phoneId')), command, Date.now());
   redirect(303, '/');
 };
 
 export const load = ({ cookies, setHeaders }: Pick<RequestEvent, 'cookies' | 'setHeaders'>) => {
-  setHeaders({ 'cache-control': 'private, no-store' });
-  const db = database();
-  const person = personWith(db, cookies.get(COOKIE), Date.now());
-  return { signedIn: person && { role: person.role, phones: phonesOf(db, person) } };
+  setHeaders(UNCACHED);
+  return shownTo(cookies);
 };
 
 export const actions = {
@@ -69,11 +65,13 @@ export const actions = {
       // Without accents, which Brazilian carriers do not deliver reliably.
       if (made.isContact) await sendSms(phone, `Roubaram Meu Celular: seu codigo e ${made.code}. Vale por 10 minutos. Nao passe para ninguem.`);
     } catch (error) {
+      const context = contextOf(event, 'app', 502);
+      logError(errorEntry(error, context));
+      if (!(error instanceof SmsRefused)) return fail(502, { ...typed, problem: 'unconfirmed' as Problem, codeId: made.id, errorId: context.id });
       dropCode(db, made.id);
-      logError(errorEntry(error, contextOf(event, 'app', 502)));
-      return fail(502, { ...typed, problem: 'notSent' as Problem, codeId: undefined });
+      return fail(502, { ...typed, problem: 'notSent' as Problem, codeId: undefined, errorId: context.id });
     }
-    return { ...typed, codeId: made.id, problem: undefined };
+    return { ...typed, codeId: made.id, problem: undefined, errorId: undefined };
   },
 
   /** Signs a trusted contact in with the code from the SMS. */

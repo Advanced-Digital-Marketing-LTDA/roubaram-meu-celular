@@ -5,7 +5,7 @@ import { hashPassword, isPassword } from '#lib/server/passwords.js';
 import { parsePerson, saveOwner, type Person } from '#lib/server/people.js';
 import { qrPath } from '#lib/server/qr.js';
 import { logRefusal } from '#lib/server/refusals.js';
-import { isSetupKey, origin } from '#lib/server/settings.js';
+import { isSetupKey, origin, twilio } from '#lib/server/settings.js';
 import { savePassword } from '#lib/server/signin.js';
 
 const FIELDS = ['Name', 'Phone', 'Whatsapp', 'Email'] as const;
@@ -52,6 +52,8 @@ export const actions = {
     }
 
     const address = origin();
+    // A relay that cannot send SMS must fail here, not when the contact signs in during a theft.
+    twilio();
     const db = database();
     const hash = await hashPassword(read.password);
     const now = Date.now();

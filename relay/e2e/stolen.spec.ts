@@ -121,3 +121,33 @@ test.describe('ended session', () => {
     await expect(button(page, 'stolen')).toBeVisible();
   });
 });
+
+test.describe('lost network', () => {
+  test.use({ losesNetwork: true });
+
+  test('a press without an answer says so and keeps the buttons, and a lost refresh does not stop the page', async ({ page, request }) => {
+    const phone = await pairedPhone(page, request);
+    await signInOwner(page, phone.ownerPhone, ownerPassword);
+    await expect(button(page, 'stolen')).toBeVisible();
+
+    await page.route('**/?/stolen', route => route.abort());
+    await button(page, 'stolen').click();
+    await expect(page.locator('#no-answer')).toBeVisible();
+    await expect(status(page)).toHaveCount(0);
+    await page.unroute('**/?/stolen');
+    await button(page, 'stolen').click();
+    await expect(status(page)).toHaveAttribute('data-received', 'false');
+    await expect(page.locator('#no-answer')).toHaveCount(0);
+
+    await page.context().setOffline(true);
+    await expect(page.locator('#offline')).toBeVisible({ timeout: 10_000 });
+    await expect(button(page, 'stolen')).toBeVisible();
+    await page.context().setOffline(false);
+    const { commandId } = await (await askForCommand(request, phone, 1, 0)).json();
+    const held = askForCommand(request, phone, 2, commandId);
+    await expect(status(page)).toHaveAttribute('data-received', 'true', { timeout: 10_000 });
+    await expect(page.locator('#offline')).toHaveCount(0);
+    await button(page, 'stolen').click();
+    expect((await held).status()).toBe(200);
+  });
+});

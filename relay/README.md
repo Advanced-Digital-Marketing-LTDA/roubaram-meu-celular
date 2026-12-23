@@ -53,7 +53,9 @@ An SMS to the owner would reach whoever holds the stolen phone, so the owner use
 
 - A code has 6 digits, works once within 10 minutes and allows 5 tries. A number gets at most 1 code a minute and 5 an hour.
 - A number gets 10 wrong passwords in 15 minutes. After that the owner has to wait, and the contact can still sign in.
-- The page shows the same answer for a number it does not know. Only a contact's number waits for Twilio, so the time an answer takes can tell them apart.
+- The page shows the same answer for a number it does not know. Only a contact's number waits for Twilio, so the time an answer takes, or a Twilio failure, can tell them apart.
+- When Twilio refuses an SMS, the contact can ask again at once. When Twilio does not answer within 10 seconds, the code stays valid and counts, because the SMS may still arrive. The relay does not follow an SMS after Twilio takes it; Twilio's own log shows whether it was delivered.
+- While a phone has not received its command, the page asks `/phones.json` every 5 seconds. A lost connection leaves the buttons in place.
 - A sign-in lasts 12 hours. A contact replaced on `/parear` is out at once.
 
 A paired phone asks for its commands with a signed request, one after the other:
@@ -146,11 +148,11 @@ Andrew enters the provider values in Coolify as runtime variables. `.env.example
 
 ## Docker and Coolify
 
-Coolify builds only this folder. In the Coolify application, set Base Directory `/relay`, the Dockerfile build pack, Dockerfile location `/Dockerfile`, port `3000`, and runtime `HOST=0.0.0.0`, `PORT=3000`, `ORIGIN`, `DATA_DIR=/data` and `SETUP_KEY`. Add persistent storage mounted at `/data`; without it, every deploy starts with an empty database. Turn on source commit availability in Advanced → Build.
+Coolify builds only this folder. In the Coolify application, set Base Directory `/relay`, the Dockerfile build pack, Dockerfile location `/Dockerfile`, port `3000`, and runtime `HOST=0.0.0.0`, `PORT=3000`, `ORIGIN`, `DATA_DIR=/data`, `SETUP_KEY` and the three `TWILIO_` variables. `/parear` fails without them. Add persistent storage mounted at `/data`; without it, every deploy starts with an empty database. Turn on source commit availability in Advanced → Build.
 
 ```sh
 docker build --build-arg SOURCE_COMMIT=local -t rmc-relay .
-docker run --rm -p 127.0.0.1:3000:3000 -e ORIGIN=http://localhost:3000 -e DATA_DIR=/data -e SETUP_KEY -v rmc-data:/data rmc-relay
+docker run --rm -p 127.0.0.1:3000:3000 -e ORIGIN=http://localhost:3000 -e DATA_DIR=/data -e SETUP_KEY -e TWILIO_ACCOUNT_SID -e TWILIO_AUTH_TOKEN -e TWILIO_FROM_NUMBER -v rmc-data:/data rmc-relay
 ```
 
 Check the home page, a missing route returning 404, `/healthz` returning `ok`, and `/build.json` matching the deployed revision. The page blocks indexing.
