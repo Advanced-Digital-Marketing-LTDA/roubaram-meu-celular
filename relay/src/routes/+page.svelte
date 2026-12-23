@@ -10,7 +10,7 @@
     password: 'O número ou a senha está errado.',
     tooManyTries: 'Muitas senhas erradas. Espere 15 minutos, ou peça ao contato de confiança para avisar o roubo.',
     tooSoon: 'Este número acabou de pedir um código. Espere 1 minuto para pedir outro.',
-    tooManyCodes: 'Este número pediu códigos demais. Espere 1 hora para pedir outro.',
+    tooManyCodes: 'Foram pedidos códigos demais. Espere 1 hora para pedir outro.',
     notSent: 'O SMS não foi enviado. Peça o código de novo.',
     unconfirmed: 'O serviço de SMS não respondeu. Se o código não chegar em 1 minuto, peça outro.',
     code: 'O código está errado ou venceu. Depois de 5 erros, peça outro código.',
