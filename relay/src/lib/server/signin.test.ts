@@ -66,6 +66,17 @@ describe('sign-in codes', () => {
     expect(made(OWNER, START).isContact).toBe(false);
   });
 
+  it('gives every code 6 digits', () => {
+    const codes = Array.from({ length: 200 }, (_, index) => made(`+55119${index}`, START).code);
+    expect(codes.filter(code => !/^\d{6}$/.test(code))).toEqual([]);
+  });
+
+  it('gives a number the next code after a full minute', () => {
+    made(CONTACT, START);
+    expect(newCode(db, CONTACT, START + MINUTE - 1)).toBeNull();
+    expect(newCode(db, CONTACT, START + MINUTE)).not.toBeNull();
+  });
+
   it('works for 10 minutes', () => {
     const late = made(CONTACT, START);
     expect(contactWith(db, late.id, late.code, START + 10 * MINUTE)).toBeNull();

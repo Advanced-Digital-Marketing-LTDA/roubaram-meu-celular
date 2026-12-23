@@ -70,7 +70,7 @@
     <section>
       <h2>O celular é meu</h2>
       <form method="POST" action="?/owner" {@attach enhanced}>
-        <label for="ownerPhone">Seu telefone</label>
+        <label for="ownerPhone">Seu telefone, com +55 e DDD</label>
         <input id="ownerPhone" name="phone" type="tel" autocomplete="off" required value={form?.form === 'owner' ? form.phone : ''} />
         <label for="password">Senha para avisar o roubo</label>
         <input id="password" name="password" type="password" autocomplete="off" required />
@@ -93,7 +93,7 @@
         <p><a href="/" data-sveltekit-reload>Pedir outro código</a></p>
       {:else}
         <form method="POST" action="?/code" {@attach enhanced}>
-          <label for="contactPhone">Seu telefone</label>
+          <label for="contactPhone">Seu telefone, com +55 e DDD</label>
           <input id="contactPhone" name="phone" type="tel" autocomplete="tel" required value={form?.form === 'contact' ? form.phone : ''} />
           {@render problem('contact')}
           <button>Receber o código por SMS</button>

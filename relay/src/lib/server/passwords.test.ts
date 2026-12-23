@@ -14,6 +14,10 @@ it('matches only the password that was hashed, and salts each hash', async () =>
   expect(await matchesPassword('segredo longo', undefined)).toBe(false);
 });
 
+it('still matches a hash that was stored before', async () => {
+  expect(await matchesPassword('segredo longo', 'AQEBAQEBAQEBAQEBAQEBAQ==:ynPFT3LnYoj+yxUIOfd3NofqAu71II8dxALJG206NvQ=')).toBe(true);
+});
+
 it('matches an accented password in both forms a keyboard can send', async () => {
   expect(await matchesPassword('coração'.normalize('NFD'), await hashPassword('coração'.normalize('NFC')))).toBe(true);
 });

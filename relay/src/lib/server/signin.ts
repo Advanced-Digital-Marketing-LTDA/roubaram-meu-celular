@@ -38,9 +38,9 @@ export async function ownerWith(db: DatabaseSync, phone: string, password: unkno
   });
   if (!allowed) return 'too many';
   const owner = db.prepare('SELECT id, hash FROM owners JOIN owner_passwords ON owner_id = id WHERE phone = ?').get(phone) as { id: string; hash: string } | undefined;
-  if (!isPassword(password) || !(await matchesPassword(password, owner?.hash)) || owner === undefined) return 'wrong';
+  if (!isPassword(password) || !(await matchesPassword(password, owner?.hash))) return 'wrong';
   db.prepare('DELETE FROM password_tries WHERE id = ?').run(id);
-  return { role: 'owner', ownerId: owner.id };
+  return { role: 'owner', ownerId: owner!.id };
 }
 
 export interface NewCode {
@@ -57,8 +57,8 @@ export interface NewCode {
 export function newCode(db: DatabaseSync, phone: string, now: number): NewCode | null {
   return inTransaction(db, () => {
     db.prepare('DELETE FROM sign_in_codes WHERE sent_at <= ?').run(now - HOUR);
-    const { n, last } = db.prepare('SELECT count(*) AS n, max(sent_at) AS last FROM sign_in_codes WHERE phone = ?').get(phone) as { n: number; last: number | null };
-    if (n >= CODES_PER_HOUR || (last !== null && last > now - MINUTE)) return null;
+    const { n, last } = db.prepare('SELECT count(*) AS n, coalesce(max(sent_at), 0) AS last FROM sign_in_codes WHERE phone = ?').get(phone) as { n: number; last: number };
+    if (n >= CODES_PER_HOUR || last > now - MINUTE) return null;
     const id = crypto.randomUUID();
     const code = String(randomInt(1_000_000)).padStart(6, '0');
     db.prepare('INSERT INTO sign_in_codes (id, phone, code_hash, sent_at, tries_left) VALUES (?, ?, ?, ?, ?)').run(id, phone, sha256Hex(`${id}:${code}`), now, CODE_TRIES);

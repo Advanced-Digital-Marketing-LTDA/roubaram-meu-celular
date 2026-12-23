@@ -62,7 +62,7 @@ export function giveCommand(db: DatabaseSync, person: Person, phoneId: string, c
 /** Reads the id of the last command the phone has, 0 for none. */
 export function readAfter(query: URLSearchParams): number {
   const after = query.get('after');
-  if (after === null || !/^(0|[1-9]\d{0,14})$/.test(after)) return refuse(400, 'Last command id is not valid');
+  if (!/^(0|[1-9]\d{0,14})$/.test(String(after))) return refuse(400, 'Last command id is not valid');
   return Number(after);
 }
 

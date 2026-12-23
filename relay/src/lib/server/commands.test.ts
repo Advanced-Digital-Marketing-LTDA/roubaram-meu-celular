@@ -125,4 +125,8 @@ describe('nextCommand', () => {
     expect(await nextCommand(db, 'bia', 1, AbortSignal.timeout(5))).toBeNull();
     expect(await nextCommand(db, 'bia', 1, AbortSignal.abort())).toBeNull();
   });
+
+  it('passes on an error that is not the end of the wait', async () => {
+    await expect(nextCommand(db, 'bia', 0, {} as AbortSignal)).rejects.toThrow('signal');
+  });
 });
