@@ -22,6 +22,9 @@ let write: ReturnType<typeof vi.spyOn>;
 
 beforeAll(async () => {
   vi.stubEnv('ADDRESS_HEADER', 'x-forwarded-for');
+  vi.stubEnv('TWILIO_ACCOUNT_SID', 'x');
+  vi.stubEnv('TWILIO_AUTH_TOKEN', 'x');
+  vi.stubEnv('TWILIO_FROM_NUMBER', 'x');
   const db = database();
   const ownerId = saveOwner(db, person('Ana', OWNER), person('Caio', CONTACT), 1);
   savePassword(db, ownerId, await hashPassword(PASSWORD));
@@ -149,6 +152,14 @@ it('keeps the code when Twilio gave no answer, because the SMS may arrive', asyn
   expect(result).toMatchObject({ status: 502, data: { problem: 'unconfirmed', codeId: expect.any(String), errorId: logs()[0].id } });
   expect(await submit('code', { phone: CONTACT })).toMatchObject({ status: 429 });
   await expect(submit('contact', { phone: CONTACT, codeId: result.data.codeId, code: sentCode() })).rejects.toMatchObject(goesHome);
+});
+
+it('fails alike for every number while the relay has no SMS settings, and uses up no code', async () => {
+  vi.stubEnv('TWILIO_AUTH_TOKEN', '');
+  await expect(submit('code', { phone: CONTACT })).rejects.toThrow('TWILIO_AUTH_TOKEN must be set');
+  await expect(submit('code', { phone: '+5511900000009' })).rejects.toThrow('TWILIO_AUTH_TOKEN must be set');
+  vi.stubEnv('TWILIO_AUTH_TOKEN', 'x');
+  await signInContact();
 });
 
 it('logs why the SMS failed even if the code cannot be dropped', async () => {

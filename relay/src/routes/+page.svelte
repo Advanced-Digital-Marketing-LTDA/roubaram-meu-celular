@@ -26,10 +26,11 @@
   /** Longer than the relay waits for Twilio. */
   const ANSWER_MS = 20_000;
 
-  // A refused button leaves the page's data as it was, so the answer itself says that the session has ended.
-  let signedIn = $derived(form?.problem === 'signedOut' ? null : data.signedIn);
+  let signedIn = $derived(data.signedIn);
   let isSending = $state(false);
   let hasNoAnswer = $state(false);
+  /** The log id of an error the relay answered with. Anything else that goes wrong has none. */
+  let errorId = $state<string>();
   let isOffline = $state(false);
   const isWaiting = $derived(signedIn?.phones.some(({ command, receivedAt }) => command !== null && receivedAt === null));
   const needsRefresh = $derived(signedIn !== null && (isWaiting || hasNoAnswer || isOffline));
@@ -53,7 +54,7 @@
       isOffline = false;
     } catch (error) {
       console.error(error);
-      isOffline = true;
+      isOffline = current >= shown;
     } finally {
       clearTimeout(timer);
     }
@@ -64,6 +65,7 @@
     // Any answer still on its way is out of date.
     asked += 1;
     shown = asked;
+    isOffline = false;
     signedIn = null;
   }
 
@@ -81,6 +83,7 @@
       console.error('The relay did not confirm:', reason);
       isSending = false;
       hasNoAnswer = true;
+      ({ id: errorId } = Object(reason));
     };
     const timer = setTimeout(() => {
       controller.abort();
@@ -89,9 +92,11 @@
     return async ({ result, update }) => {
       clearTimeout(timer);
       if (result.type === 'error') return giveUp(result.error);
-      if (result.type === 'redirect' && action.search === '?/signOut') forget();
-      else if (result.type === 'redirect' && signedIn !== null) await refresh();
-      else await update();
+      const isEntering = signedIn === null;
+      // A refused button leaves the page's data as it was, although the session has ended.
+      if (action.search === '?/signOut' || result.status === 401) forget();
+      if (result.type !== 'redirect' || isEntering) await update();
+      else if (signedIn !== null) await refresh();
       isSending = false;
     };
   };
@@ -110,12 +115,12 @@
 <main>
   <h1>Roubaram Meu Celular</h1>
   {#if isSending}<p role="status">Enviando…</p>{/if}
-  {#if hasNoAnswer}<p class="problem" id="no-answer" role="alert">O servidor não confirmou. {signedIn ? 'Veja a situação do celular e aperte de novo se precisar.' : 'Tente de novo.'}</p>{/if}
-  {#if signedIn && isOffline}<p class="problem" id="offline" role="alert">Sem conexão com o servidor. A situação abaixo pode ter mudado.</p>{/if}
+  {#if hasNoAnswer}<p class="problem" id={errorId ? 'refused' : 'no-answer'} role="alert">{#if errorId}O servidor não aceitou o pedido. Código do erro: <code>{errorId}</code>.{:else}O servidor não confirmou.{/if} {signedIn ? 'Veja a situação do celular e aperte de novo se precisar.' : 'Tente de novo.'}</p>{/if}
+  {#if signedIn && isOffline}<p class="problem" id="offline" role="alert">Não foi possível atualizar. A situação abaixo pode ter mudado.</p>{/if}
   {#if signedIn}
     {#each signedIn.phones as { phoneId, ownerName, pairedAt, command, givenAt, receivedAt } (phoneId)}
       <section data-phone={phoneId}>
-        <h2>Celular de {ownerName}</h2>
+        <h2 id="phone-{phoneId}">Celular de {ownerName}</h2>
         <p>Pareado em {time.format(pairedAt)}</p>
         {#if command && givenAt}
           <p role="status" data-command={command} data-received={receivedAt !== null}>
@@ -124,11 +129,11 @@
           </p>
         {/if}
         <form method="POST" action="?/stolen" {@attach enhanced}>
-          <button disabled={isSending} class="stolen" name="phoneId" value={phoneId}>Foi roubado</button>
+          <button disabled={isSending} aria-describedby="phone-{phoneId}" class="stolen" name="phoneId" value={phoneId}>Foi roubado</button>
         </form>
         {#if signedIn.role === 'contact'}
           <form method="POST" action="?/stop" {@attach enhanced}>
-            <button disabled={isSending} class="stop" name="phoneId" value={phoneId}>Parar</button>
+            <button disabled={isSending} aria-describedby="phone-{phoneId}" class="stop" name="phoneId" value={phoneId}>Parar</button>
           </form>
         {/if}
       </section>

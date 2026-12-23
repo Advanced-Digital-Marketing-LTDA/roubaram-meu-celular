@@ -8,6 +8,7 @@ import { phoneNumber } from '#lib/server/people.js';
 import { contextOf, logRefusal } from '#lib/server/refusals.js';
 import { endSession, SESSION_SECONDS, startSession, type Person } from '#lib/server/sessions.js';
 import { ownerWith } from '#lib/server/signin.js';
+import { twilio } from '#lib/server/settings.js';
 import { sendSms, SmsRefused } from '#lib/server/sms.js';
 import { COOKIE, shownTo, UNCACHED, visitor } from '#lib/server/visitor.js';
 
@@ -61,12 +62,14 @@ export const actions = {
     const typed = { form: 'contact', phone: typedText(form.get('phone')) } as const;
     const phone = phoneNumber(typed.phone);
     if (phone === null) return refused(event, 400, 'Phone number is not valid', { ...typed, problem: 'number' });
+    // Without its settings no SMS can be sent. Failing for every number does not show who is a contact.
+    twilio();
     const db = database();
     const made = newCode(db, phone, visitOf(event));
     if ('tooMany' in made) return refused(event, 429, `Too many sign-in codes ${made.tooMany}`, { ...typed, problem: made.tooMany === IN_A_MINUTE ? 'tooSoon' : 'tooManyCodes' });
     try {
       // Without accents, which Brazilian carriers do not deliver reliably.
-      if (made.isContact) await sendSms(phone, `Roubaram Meu Celular: seu codigo e ${made.code}. Vale por 10 minutos. Nao passe para ninguem.`);
+      if (made.code !== null) await sendSms(phone, `Roubaram Meu Celular: seu codigo e ${made.code}. Vale por 10 minutos. Nao passe para ninguem.`);
     } catch (error) {
       const context = contextOf(event, 'app', 502);
       logError(errorEntry(error, context));
