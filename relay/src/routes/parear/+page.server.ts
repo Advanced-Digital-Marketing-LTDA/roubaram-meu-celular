@@ -53,7 +53,7 @@ export const actions = {
     }
 
     const address = origin();
-    // A relay that cannot sign people in must fail here, not during a theft.
+    // A relay without its sign-in settings must fail here, not during a theft.
     const { now } = visitOf(event);
     twilio();
     const db = database();

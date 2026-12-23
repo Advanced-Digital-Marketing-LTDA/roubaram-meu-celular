@@ -9,7 +9,7 @@ const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
 const LIFETIME_MS = 10 * MINUTE;
 const TRIES = 5;
-/** Codes an hour. The first limit counts one network apart, so a stranger cannot use up the contact's codes. */
+/** Codes an hour. The first limit counts one network apart, so a stranger needs 4 networks to use up the contact's codes. */
 const PER_HOUR = { forNumberFromNetwork: 5, forNumber: 20, fromNetwork: 30 };
 
 /** The limit after which a visitor only has to wait a minute. */
@@ -17,9 +17,8 @@ export const IN_A_MINUTE = 'in a minute';
 
 export interface NewCode {
   id: string;
-  code: string;
-  /** Whether the number is a trusted contact's. The code is sent only then. */
-  isContact: boolean;
+  /** The code to send, or null if the number is no trusted contact's. */
+  code: string | null;
 }
 
 /**
@@ -47,7 +46,8 @@ export function newCode(db: DatabaseSync, phone: string, { network, now }: Visit
     const id = crypto.randomUUID();
     const code = String(randomInt(1_000_000)).padStart(6, '0');
     db.prepare('INSERT INTO sign_in_codes (id, phone, network, code_hash, sent_at, tries_left) VALUES (?, ?, ?, ?, ?, ?)').run(id, phone, network, sha256Hex(`${id}:${code}`), now, TRIES);
-    return { id, code, isContact: db.prepare('SELECT 1 FROM contacts WHERE phone = ?').get(phone) !== undefined };
+    const isContact = db.prepare('SELECT 1 FROM contacts WHERE phone = ?').get(phone) !== undefined;
+    return { id, code: isContact ? code : null };
   });
 }
 

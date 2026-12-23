@@ -22,24 +22,23 @@ beforeEach(() => {
 afterEach(() => db.close());
 
 const ask = (phone: string, now: number, network = '203.0.113.7') => newCode(db, phone, { network, now });
-const made = (phone: string, now: number) => ask(phone, now) as NewCode;
+const made = (phone: string, now: number) => ask(phone, now) as NewCode & { code: string };
 const isGiven = (answer: ReturnType<typeof ask>) => 'code' in answer;
 const wrongFor = (code: string) => (code === '000000' ? '000001' : '000000');
 
 it('signs a contact in once', () => {
-  const { id, code, isContact } = made(CONTACT, START);
-  expect(isContact).toBe(true);
+  const { id, code } = made(CONTACT, START);
   expect(code).toMatch(/^\d{6}$/);
   expect(contactWith(db, id, code, START)).toEqual({ role: 'contact', phone: CONTACT });
   expect(contactWith(db, id, code, START)).toBeNull();
 });
 
-it('says when a number is no contact', () => {
-  expect(made(OWNER, START).isContact).toBe(false);
+it('has no code to send to a number that is no contact', () => {
+  expect(ask(OWNER, START)).toEqual({ id: expect.any(String), code: null });
 });
 
 it('gives every code 6 digits', () => {
-  const codes = Array.from({ length: 200 }, (_, index) => (ask(`+55119${index}`, START, `198.51.100.${index}`) as NewCode).code);
+  const codes = Array.from({ length: 200 }, (_, index) => made(CONTACT, START + index * HOUR).code);
   expect(codes.filter(code => !/^\d{6}$/.test(code))).toEqual([]);
 });
 
@@ -63,8 +62,8 @@ it.each([[4, true], [5, false]])('after %i wrong codes takes the right one: %s',
 
 it('refuses a code used with the request of another code', () => {
   const first = made(CONTACT, START);
-  const second = made(OWNER, START);
-  expect(contactWith(db, second.id, first.code === second.code ? wrongFor(first.code) : first.code, START)).toBeNull();
+  const second = made(CONTACT, START + MINUTE);
+  expect(contactWith(db, second.id, first.code === second.code ? wrongFor(first.code) : first.code, START + MINUTE)).toBeNull();
   expect(contactWith(db, 'none', first.code, START)).toBeNull();
 });
 
