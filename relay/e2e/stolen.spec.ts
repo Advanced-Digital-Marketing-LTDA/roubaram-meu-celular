@@ -110,7 +110,7 @@ test.describe('without JavaScript', () => {
 
 test.describe('refusals', () => {
   // Playwright takes a list of objects for a value and its options, so the options are given too.
-  test.use({ allowedResponses: [[{ path: '/', status: 401 }, { path: '/', status: 403 }, { path: '/', status: 502 }], { scope: 'test' }], lostRequests: ['/phones.json'], expectedLog: /^(TypeError: Failed to fetch|The relay did not confirm)/ });
+  test.use({ allowedResponses: [[{ path: '/', status: 401 }, { path: '/', status: 403 }], { scope: 'test' }], lostRequests: ['/phones.json'], expectedLog: /^(TypeError: Failed to fetch|The relay did not confirm)/ });
 
   test('an overtaken refresh changes nothing, and after signing out no answer or wrong password brings the phones back', async ({ page, request }) => {
     await page.clock.install();
@@ -171,22 +171,6 @@ test.describe('refusals', () => {
     expect(await page.locator('#offline').count()).toBe(0);
   });
 
-  test('a press for a phone that is no longer theirs says it was refused, with the id in the log, and one lost at the proxy that nobody confirmed it', async ({ page, request }) => {
-    await signedInOwner(page, request);
-    await button(page, 'stolen').evaluate((pressed: HTMLButtonElement) => { pressed.value = 'none'; });
-    await button(page, 'stolen').click();
-    await expect(page.locator('#refused code')).toHaveText(/^[0-9a-f-]{36}$/);
-    await expect(page.locator('#no-answer')).toHaveCount(0);
-
-    await page.route('**/?/stolen', route => route.fulfill({ status: 502, contentType: 'text/plain', body: 'Bad gateway' }));
-    const report = page.waitForEvent('console', message => message.text().startsWith('The relay did not confirm'));
-    await button(page, 'stolen').click();
-    await expect(page.locator('#no-answer')).toBeVisible();
-    await expect(page.locator('#refused')).toHaveCount(0);
-    await report;
-    await expect(button(page, 'stolen')).toBeVisible();
-  });
-
   test('a button pressed after the session ended says so and asks to sign in again', async ({ page, request }) => {
     const phone = await signedInOwner(page, request);
     await page.context().clearCookies();
@@ -200,7 +184,7 @@ test.describe('refusals', () => {
 });
 
 test.describe('no answer', () => {
-  test.use({ lostRequests: ['/?/stolen', '/?/signOut', '/phones.json'], expectedLog: /^(TypeError: Failed to fetch|The relay did not confirm)/ });
+  test.use({ allowedResponses: [[{ path: '/', status: 403 }, { path: '/', status: 502 }], { scope: 'test' }], lostRequests: ['/?/stolen', '/?/signOut', '/phones.json'], expectedLog: /^(TypeError: Failed to fetch|The relay did not confirm)/ });
 
   test('a press without an answer says so until the page sees that it went through, and a lost refresh does not stop the page', async ({ page, request }) => {
     const phone = await signedInOwner(page, request);
@@ -233,6 +217,22 @@ test.describe('no answer', () => {
     await button(page, 'signOut').click();
     await expect(page.locator('#ownerPhone')).toBeVisible({ timeout: 10_000 });
     await expect(page.locator('#no-answer')).toHaveCount(0);
+  });
+
+  test('a press for a phone that is no longer theirs says it was refused, with the id in the log, and one lost at the proxy that nobody confirmed it', async ({ page, request }) => {
+    await signedInOwner(page, request);
+    await button(page, 'stolen').evaluate((pressed: HTMLButtonElement) => { pressed.value = 'none'; });
+    await button(page, 'stolen').click();
+    await expect(page.locator('#refused code')).toHaveText(/^[0-9a-f-]{36}$/);
+    await expect(page.locator('#no-answer')).toHaveCount(0);
+
+    await page.route('**/?/stolen', route => route.fulfill({ status: 502, contentType: 'text/plain', body: 'Bad gateway' }));
+    const report = page.waitForEvent('console', message => message.text().startsWith('The relay did not confirm'));
+    await button(page, 'stolen').click();
+    await expect(page.locator('#no-answer')).toBeVisible();
+    await expect(page.locator('#refused')).toHaveCount(0);
+    await report;
+    await expect(button(page, 'stolen')).toBeVisible();
   });
 
   test('a press the relay leaves unanswered is given up after 20 seconds and logged', async ({ page, request }) => {
