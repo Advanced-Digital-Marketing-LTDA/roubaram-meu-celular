@@ -9,8 +9,8 @@ const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
 const LIFETIME_MS = 10 * MINUTE;
 const TRIES = 5;
-/** Codes an hour for one number. The first limit counts one network apart, so a stranger cannot use up the contact's codes. */
-const PER_HOUR = { fromNetwork: 5, total: 20 };
+/** Codes an hour. The first limit counts one network apart, so a stranger cannot use up the contact's codes. */
+const PER_HOUR = { forNumberFromNetwork: 5, forNumber: 20, fromNetwork: 30 };
 
 /** The limit after which a visitor only has to wait a minute. */
 export const IN_A_MINUTE = 'in a minute';
@@ -31,14 +31,16 @@ export function newCode(db: DatabaseSync, phone: string, { network, now }: Visit
     db.prepare('DELETE FROM sign_in_codes WHERE sent_at <= ?').run(now - HOUR);
     const made = db
       .prepare(
-        `SELECT count(*) AS total, count(*) FILTER (WHERE network = :network) AS fromNetwork,
-           count(*) FILTER (WHERE network = :network AND sent_at > :minuteAgo) AS inMinute
-         FROM sign_in_codes WHERE phone = :phone`
+        `SELECT count(*) FILTER (WHERE phone = :phone AND network = :network) AS forNumberFromNetwork,
+           count(*) FILTER (WHERE phone = :phone) AS forNumber, count(*) FILTER (WHERE network = :network) AS fromNetwork,
+           count(*) FILTER (WHERE phone = :phone AND network = :network AND sent_at > :minuteAgo) AS inMinute
+         FROM sign_in_codes`
       )
-      .get({ phone, network, minuteAgo: now - MINUTE }) as { total: number; fromNetwork: number; inMinute: number };
+      .get({ phone, network, minuteAgo: now - MINUTE }) as typeof PER_HOUR & { inMinute: number };
     const reached = limitReached([
-      { made: made.total, allowed: PER_HOUR.total, where: 'for this number from all networks' },
-      { made: made.fromNetwork, allowed: PER_HOUR.fromNetwork, where: 'for this number from this network' },
+      { made: made.forNumber, allowed: PER_HOUR.forNumber, where: 'for this number from all networks' },
+      { made: made.forNumberFromNetwork, allowed: PER_HOUR.forNumberFromNetwork, where: 'for this number from this network' },
+      { made: made.fromNetwork, allowed: PER_HOUR.fromNetwork, where: 'from this network' },
       { made: made.inMinute, allowed: 1, where: IN_A_MINUTE }
     ]);
     if (reached !== null) return reached;

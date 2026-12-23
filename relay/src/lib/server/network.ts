@@ -18,7 +18,7 @@ export function networkOf(address: string): string {
   // Written by URL in its short form, where `::` stands for the longest run of zeros.
   const [start, end = ''] = new URL(`http://[${address}]`).hostname.slice(1, -1).split('::');
   const [before, after] = [start, end].map(part => part.split(':').filter(Boolean));
-  const zeros = Array(8 - before.length - after.length).fill('0');
+  const zeros = new Array(8 - before.length - after.length).fill('0');
   return `${[...before, ...zeros, ...after].slice(0, 4).join(':')}::/64`;
 }
 
