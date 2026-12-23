@@ -3,7 +3,9 @@ import { twilio } from './settings.js';
 const TIMEOUT_MS = 10_000;
 
 /** Twilio answered that it will not send the SMS. After any other error the SMS may still arrive. */
-export class SmsRefused extends Error {}
+export class SmsRefused extends Error {
+  override name = 'SmsRefused';
+}
 
 /** The name of what cut the connection, such as ECONNREFUSED or TimeoutError. */
 const reasonOf = (error: unknown): string => {
@@ -24,6 +26,10 @@ export async function sendSms(to: string, text: string): Promise<void> {
     throw new Error(`Twilio gave no answer: ${reasonOf(cause)}`, { cause });
   });
   if (response.ok) return;
-  const code = /"code": ?(\d+)/.exec(await response.text())?.[1] ?? 'missing';
-  throw new SmsRefused(`Twilio refused the SMS with status ${response.status}, error code ${code}`);
+  const code = await response.text().then(
+    text => /"code": ?(\d+)/.exec(text)?.[1] ?? 'missing',
+    (error: unknown) => `unread: ${reasonOf(error)}`
+  );
+  const why = `with status ${response.status}, error code ${code}`;
+  throw response.status < 500 ? new SmsRefused(`Twilio refused the SMS ${why}`) : new Error(`Twilio failed ${why}`);
 }

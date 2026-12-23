@@ -14,6 +14,9 @@ afterEach(() => {
   send.mockReset();
 });
 
+/** An answer whose connection breaks before its text arrives. */
+const cutOff = () => new ReadableStream({ start: controller => controller.error(new TypeError('terminated', { cause: { code: 'ECONNRESET' } })) });
+
 it('asks Twilio to send the text to the number', async () => {
   send.mockResolvedValue(new Response('{"sid":"x"}', { status: 201 }));
   const wait = vi.spyOn(AbortSignal, 'timeout');
@@ -28,17 +31,26 @@ it('asks Twilio to send the text to the number', async () => {
 });
 
 it.each([
-  ['{"code": 21211, "message": "+5511900000002 is not valid"}', 'Twilio refused the SMS with status 400, error code 21211'],
-  ['{"code":21614}', 'Twilio refused the SMS with status 400, error code 21614'],
-  ['<html>+5511900000002</html>', 'Twilio refused the SMS with status 400, error code missing']
-])('fails without the phone number when Twilio answers %s', async (answer, message) => {
-  send.mockResolvedValue(new Response(answer, { status: 400 }));
-  await expect(sendSms('+5511900000002', 'Oi')).rejects.toEqual(new SmsRefused(message));
+  [400, '{"code": 21211, "message": "+5511900000002 is not valid"}', 'Twilio refused the SMS with status 400, error code 21211'],
+  [429, '{"code":20429}', 'Twilio refused the SMS with status 429, error code 20429'],
+  [499, '<html>+5511900000002</html>', 'Twilio refused the SMS with status 499, error code missing'],
+  [401, null, 'Twilio refused the SMS with status 401, error code unread: ECONNRESET']
+])('knows a refusal by its status %i, and tells why without the phone number', async (status, answer, message) => {
+  send.mockResolvedValue(new Response(answer ?? cutOff(), { status }));
+  const error: unknown = await sendSms('+5511900000002', 'Oi').catch(thrown => thrown);
+  expect(error).toBeInstanceOf(SmsRefused);
+  expect(error).toMatchObject({ name: 'SmsRefused', message });
+});
+
+it('does not take a fault at Twilio for a refusal, because the SMS may still arrive', async () => {
+  send.mockResolvedValue(new Response('{"code":20500}', { status: 500 }));
+  const error: unknown = await sendSms('+5511900000002', 'Oi').catch(thrown => thrown);
+  expect(error).toEqual(new Error('Twilio failed with status 500, error code 20500'));
+  expect(error).not.toBeInstanceOf(SmsRefused);
 });
 
 it('counts a message as sent once Twilio takes it, even if the rest of the answer is lost', async () => {
-  const cut = new ReadableStream({ start: controller => controller.error(new Error('cut')) });
-  send.mockResolvedValue(new Response(cut, { status: 201 }));
+  send.mockResolvedValue(new Response(cutOff(), { status: 201 }));
   await expect(sendSms('+5511900000002', 'Oi')).resolves.toBeUndefined();
 });
 

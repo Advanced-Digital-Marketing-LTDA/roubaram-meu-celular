@@ -24,7 +24,7 @@ export function personWith(db: DatabaseSync, token: string | undefined, now: num
   if (token === undefined) return null;
   const session = db
     .prepare('SELECT owner_id, contact_phone FROM sessions WHERE token_hash = ? AND expires_at > ? AND (owner_id IS NOT NULL OR contact_phone IN (SELECT phone FROM contacts))')
-    .get(sha256Hex(token), now) as { owner_id: string | null; contact_phone: string } | undefined;
+    .get(sha256Hex(token), now) as { owner_id: string; contact_phone: null } | { owner_id: null; contact_phone: string } | undefined;
   if (session === undefined) return null;
   return session.owner_id === null ? { role: 'contact', phone: session.contact_phone } : { role: 'owner', ownerId: session.owner_id };
 }

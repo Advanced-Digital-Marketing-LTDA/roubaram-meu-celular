@@ -1,4 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
+import { setImmediate } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { giveCommand, nextCommand, noteReceived, phonesOf, readAfter } from './commands';
 import { prepareSchema } from './database';
@@ -126,6 +127,7 @@ describe('nextCommand', () => {
     giveCommand(db, contact, { phoneId: 'bia', command: 'stolen' }, 100);
     const command = { commandId: 1, command: 'stolen', givenAt: 100 };
     expect(await Promise.all(waiting)).toEqual([command, command]);
+    expect(await Promise.race([other, setImmediate('still waiting')])).toBe('still waiting');
     end.abort();
     expect(await other).toBeNull();
   });

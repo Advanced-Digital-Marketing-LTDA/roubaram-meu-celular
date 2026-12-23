@@ -3,15 +3,21 @@ import { randomBytes, scrypt, timingSafeEqual, type ScryptOptions } from 'node:c
 const COST: ScryptOptions = { N: 2 ** 15, r: 8, p: 3, maxmem: 64 * 1024 * 1024 };
 const LENGTH = 32;
 
+/** The same letters can arrive in two forms of different lengths, depending on the keyboard. */
+const sameForm = (password: string) => password.normalize('NFC');
+
 function derive(password: string, salt: Buffer): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    // The same letters can arrive in two forms, depending on the keyboard.
-    scrypt(password.normalize('NFC'), salt, LENGTH, COST, (error, key) => (error ? reject(error) : resolve(key)));
+    scrypt(sameForm(password), salt, LENGTH, COST, (error, key) => (error ? reject(error) : resolve(key)));
   });
 }
 
 /** A password an owner may choose: 8 to 100 characters. */
-export const isPassword = (value: unknown): value is string => typeof value === 'string' && value.length >= 8 && value.length <= 100;
+export function isPassword(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  const { length } = sameForm(value);
+  return length >= 8 && length <= 100;
+}
 
 /** The salt and hash to store for a password, as `salt:hash`. */
 export async function hashPassword(password: string): Promise<string> {

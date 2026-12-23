@@ -6,19 +6,21 @@ import { useDatabase } from '../../../test/relay.js';
 import { GET } from './+server';
 
 useDatabase();
-let token: string;
+const tokens = { owner: '', contact: '' };
 beforeAll(() => {
   const person = { name: 'Ana', phone: '+5511900000001', whatsapp: null, email: 'a@example.com' };
-  const ownerId = saveOwner(database(), person, person, 1);
+  const phone = '+5511900000002';
+  const ownerId = saveOwner(database(), person, { ...person, phone }, 1);
   database().prepare("INSERT INTO phones (id, owner_id, public_key, paired_at) VALUES ('p1', ?, 'k', 1)").run(ownerId);
-  token = startSession(database(), { role: 'owner', ownerId }, Date.now());
+  tokens.owner = startSession(database(), { role: 'owner', ownerId }, Date.now());
+  tokens.contact = startSession(database(), { role: 'contact', phone }, Date.now());
 });
 
 const ask = (session?: string) => GET({ cookies: { get: (name: string) => (name === 'rmc-session' ? session : undefined) } } as unknown as Parameters<typeof GET>[0]);
 
 it('gives whoever is signed in their phones, and nobody else', async () => {
-  const answer = await ask(token);
-  expect(answer.headers.get('cache-control')).toBe('private, no-store');
-  expect(await answer.json()).toMatchObject({ signedIn: { role: 'owner', phones: [{ phoneId: 'p1' }] } });
-  for (const session of [undefined, 'other']) expect(await (await ask(session)).json()).toEqual({ signedIn: null });
+  const answers = await Promise.all([tokens.owner, tokens.contact, 'other', undefined].map(ask));
+  for (const answer of answers) expect(answer.headers.get('cache-control')).toBe('private, no-store');
+  const phones = [expect.objectContaining({ phoneId: 'p1' })];
+  expect(await Promise.all(answers.map(answer => answer.json()))).toEqual([{ signedIn: { role: 'owner', phones } }, { signedIn: { role: 'contact', phones } }, { signedIn: null }, { signedIn: null }]);
 });
