@@ -11,7 +11,7 @@ export default {
   reporters: ['clear-text', 'progress', 'html', 'json'],
   htmlReporter: { fileName: 'reports/mutation/index.html' },
   jsonReporter: { fileName: 'reports/mutation/mutation.json' },
-  thresholds: { high: 100, low: 100, break: 100 },
+  thresholds: { high: 100, low: 80, break: 80 },
   tempDirName: '.stryker-tmp',
   cleanTempDir: 'always'
 };

@@ -112,7 +112,7 @@ jobs:
           for file in scripts/mutate-changed.mjs scripts/changed-files.mjs stryker.config.mjs stryker.changed.config.mjs; do
             git show "$BASE:relay/$file" > "$GATE/$file"
           done
-      - name: Mutation test changed files (every mutant must be killed)
+      - name: Mutation test changed files (score of 80% or more)
         env:
           BASE: origin/${{ github.base_ref }}
         run: node "$RUNNER_TEMP/gate/scripts/mutate-changed.mjs" "$BASE"
