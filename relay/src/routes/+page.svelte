@@ -1,13 +1,180 @@
+<script lang="ts">
+  import { enhance, type SubmitFunction } from '$app/forms';
+  import { fromAction } from 'svelte/attachments';
+  import type { PageProps } from './$types';
+
+  let { data, form }: PageProps = $props();
+
+  const problems = {
+    number: 'Comece com + e o código do país, como +55 11 98765-4321.',
+    password: 'O número ou a senha está errado.',
+    tooManyTries: 'Muitas senhas erradas. Espere 15 minutos, ou peça ao contato de confiança para avisar o roubo.',
+    tooSoon: 'Este número acabou de pedir um código. Espere 1 minuto para pedir outro.',
+    tooManyCodes: 'Este número pediu códigos demais. Espere 1 hora para pedir outro.',
+    notSent: 'O SMS não foi enviado. Peça o código de novo.',
+    unconfirmed: 'O serviço de SMS não respondeu. Se o código não chegar em 1 minuto, peça outro.',
+    code: 'O código está errado ou venceu. Depois de 5 erros, peça outro código.',
+    signedOut: 'O pedido não foi enviado. Entre de novo e aperte o botão outra vez.'
+  };
+  const commands = {
+    stolen: 'Roubo avisado',
+    stop: 'Parada pedida'
+  };
+  const time = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' });
+
+  const REFRESH_MS = 5000;
+  /** Longer than the relay waits for Twilio. */
+  const ANSWER_MS = 20_000;
+
+  // A refused button leaves the page's data as it was, so the answer itself says that the session has ended.
+  let signedIn = $derived(form?.problem === 'signedOut' ? null : data.signedIn);
+  let isSending = $state(false);
+  let hasNoAnswer = $state(false);
+  let isOffline = $state(false);
+  const isWaiting = $derived(signedIn?.phones.some(({ command, receivedAt }) => command !== null && receivedAt === null));
+  const needsRefresh = $derived(signedIn !== null && (isWaiting || hasNoAnswer || isOffline));
+
+  let asked = 0;
+  let shown = 0;
+  /** Asks for the phones again. SvelteKit's own refresh would put an error page in place of the buttons when it fails. */
+  async function refresh() {
+    asked += 1;
+    const current = asked;
+    const cut = new AbortController();
+    const timer = setTimeout(() => cut.abort(), ANSWER_MS);
+    try {
+      const response = await fetch('/phones.json', { signal: cut.signal });
+      if (!response.ok) throw new Error(`The relay answered ${response.status}`);
+      const fresh: Pick<typeof data, 'signedIn'> = await response.json();
+      // An answer that a later one has overtaken is out of date.
+      if (current < shown) return;
+      shown = current;
+      signedIn = fresh.signedIn;
+      isOffline = false;
+    } catch (error) {
+      console.error(error);
+      isOffline = true;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  $effect(() => {
+    if (!needsRefresh) return;
+    const timer = setInterval(refresh, REFRESH_MS);
+    return () => clearInterval(timer);
+  });
+
+  /** Sends a form without leaving the page, and says so when no answer comes. */
+  const send: SubmitFunction = ({ controller }) => {
+    isSending = true;
+    hasNoAnswer = false;
+    const giveUp = () => {
+      isSending = false;
+      hasNoAnswer = true;
+    };
+    const timer = setTimeout(() => {
+      controller.abort();
+      giveUp();
+    }, ANSWER_MS);
+    return async ({ result, update }) => {
+      clearTimeout(timer);
+      if (result.type === 'error') return giveUp();
+      if (result.type === 'redirect' && signedIn !== null) await refresh();
+      else await update();
+      isSending = false;
+    };
+  };
+  const enhanced = fromAction((form: HTMLFormElement) => enhance(form, send));
+</script>
+
 <svelte:head>
   <title>Roubaram Meu Celular</title>
   <meta name="robots" content="noindex, nofollow" />
 </svelte:head>
 
+{#snippet problem(shownIn: 'owner' | 'contact')}
+  {#if form?.form === shownIn && form.problem}<p class="problem" id="{shownIn}-problem" role="alert">{problems[form.problem]}{#if form.errorId} Código do erro: <code>{form.errorId}</code>{/if}</p>{/if}
+{/snippet}
+
 <main>
   <h1>Roubaram Meu Celular</h1>
+  {#if isSending}<p role="status">Enviando…</p>{/if}
+  {#if hasNoAnswer}<p class="problem" id="no-answer" role="alert">O servidor não confirmou. {signedIn ? 'Veja a situação do celular e aperte de novo se precisar.' : 'Tente de novo.'}</p>{/if}
+  {#if signedIn && isOffline}<p class="problem" id="offline" role="alert">Sem conexão com o servidor. A situação abaixo pode ter mudado.</p>{/if}
+  {#if signedIn}
+    {#each signedIn.phones as { phoneId, ownerName, pairedAt, command, givenAt, receivedAt } (phoneId)}
+      <section data-phone={phoneId}>
+        <h2>Celular de {ownerName}</h2>
+        <p>Pareado em {time.format(pairedAt)}</p>
+        {#if command && givenAt}
+          <p role="status" data-command={command} data-received={receivedAt !== null}>
+            {commands[command]} em {time.format(givenAt)}.
+            {receivedAt ? `O celular recebeu em ${time.format(receivedAt)}.` : 'Esperando o celular receber.'}
+          </p>
+        {/if}
+        <form method="POST" action="?/stolen" {@attach enhanced}>
+          <button disabled={isSending} class="stolen" name="phoneId" value={phoneId}>Foi roubado</button>
+        </form>
+        {#if signedIn.role === 'contact'}
+          <form method="POST" action="?/stop" {@attach enhanced}>
+            <button disabled={isSending} class="stop" name="phoneId" value={phoneId}>Parar</button>
+          </form>
+        {/if}
+      </section>
+    {:else}
+      <p>Nenhum celular pareado.</p>
+    {/each}
+    <p><a href="https://www.gov.br/pt-br/servicos/comunicar-roubo-furto-de-aparelho-pelo-aplicativo-celular-seguro">Bloquear pelo Celular Seguro</a></p>
+    <form method="POST" action="?/signOut" {@attach enhanced}><button disabled={isSending} class="plain">Sair</button></form>
+  {:else}
+    {#if form?.problem === 'signedOut'}<p class="problem" id="signed-out" role="alert">{problems.signedOut}</p>{/if}
+    <section>
+      <h2>O celular é meu</h2>
+      <form method="POST" action="?/owner" {@attach enhanced}>
+        <label for="ownerPhone">Seu telefone, com +55 e DDD</label>
+        <input id="ownerPhone" name="phone" type="tel" autocomplete="off" required value={form?.form === 'owner' ? form.phone : ''} />
+        <label for="password">Senha para avisar o roubo</label>
+        <input id="password" name="password" type="password" autocomplete="off" required />
+        {@render problem('owner')}
+        <button disabled={isSending}>Entrar</button>
+      </form>
+    </section>
+    <section>
+      <h2>Sou o contato de confiança</h2>
+      {#if form?.codeId}
+        <form method="POST" action="?/contact" {@attach enhanced}>
+          <p>Se {form.phone} é de um contato de confiança, o código chega por SMS.</p>
+          <input type="hidden" name="codeId" value={form.codeId} />
+          <input type="hidden" name="phone" value={form.phone} />
+          <label for="code">Código do SMS</label>
+          <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" required />
+          {@render problem('contact')}
+          <button disabled={isSending}>Entrar</button>
+        </form>
+        <p><a href="/" data-sveltekit-reload>Pedir outro código</a></p>
+      {:else}
+        <form method="POST" action="?/code" {@attach enhanced}>
+          <label for="contactPhone">Seu telefone, com +55 e DDD</label>
+          <input id="contactPhone" name="phone" type="tel" autocomplete="tel" required value={form?.form === 'contact' ? form.phone : ''} />
+          {@render problem('contact')}
+          <button disabled={isSending}>Receber o código por SMS</button>
+        </form>
+      {/if}
+    </section>
+  {/if}
 </main>
 
 <style>
   :global(body) { margin: 0; font-family: system-ui, sans-serif; line-height: 1.5; }
-  main { max-width: 48rem; margin: 4rem auto; padding: 0 1.5rem; }
+  main { max-width: 32rem; margin: 2rem auto; padding: 0 1.5rem; }
+  section { margin: 1.5rem 0; padding: 0 1rem 1rem; border: 1px solid #767676; border-radius: 0.5rem; }
+  label { display: block; margin-top: 1rem; }
+  input { box-sizing: border-box; width: 100%; padding: 0.75rem; font: inherit; border: 1px solid #767676; border-radius: 0.25rem; }
+  .problem { margin: 0.5rem 0 0; color: #b00020; }
+  button { width: 100%; margin-top: 1rem; padding: 1rem; font: inherit; font-weight: 600; color: #fff; background: #1a1a1a; border: 0; border-radius: 0.5rem; cursor: pointer; }
+  button:disabled { opacity: 0.6; }
+  .stolen { background: #b00020; }
+  .stop { margin-top: 2rem; }
+  .plain { color: #1a1a1a; background: #fff; border: 1px solid #767676; }
 </style>

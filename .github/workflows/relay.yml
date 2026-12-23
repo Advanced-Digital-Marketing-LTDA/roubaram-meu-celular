@@ -83,10 +83,12 @@ jobs:
           retention-days: 14
       - name: Container logs
         if: always()
-        run: docker logs rmc-relay || true
+        run: |
+          docker logs rmc-relay || true
+          docker logs fake-twilio || true
       - name: Stop container
         if: always()
-        run: docker rm -f rmc-relay || true
+        run: docker rm -f rmc-relay fake-twilio || true
 
   mutation-changed:
     if: github.event_name == 'pull_request'
