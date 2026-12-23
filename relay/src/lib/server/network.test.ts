@@ -40,7 +40,7 @@ it('gives the network and the time of a request', () => {
   expect(Math.abs(Date.now() - visit.now)).toBeLessThan(60_000);
 });
 
-it('refuses to count without ADDRESS_HEADER, when every visitor would have the address of the proxy', () => {
-  vi.stubEnv('ADDRESS_HEADER', undefined);
+it.each([undefined, ''])('refuses to count when ADDRESS_HEADER is %j, as every visitor would have the address of the proxy', header => {
+  vi.stubEnv('ADDRESS_HEADER', header);
   expect(() => visitOf({ getClientAddress: () => '203.0.113.7' })).toThrow('ADDRESS_HEADER must be set');
 });

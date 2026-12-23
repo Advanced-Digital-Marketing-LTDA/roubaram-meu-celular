@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vite
 import { database } from '#lib/server/database.js';
 import { sha256Hex } from '#lib/server/signatures.js';
 import { qrPath } from '#lib/server/qr.js';
+import { personWith, startSession } from '#lib/server/sessions.js';
 import { ownerWith } from '#lib/server/signin.js';
 import { actions } from './+page.server';
 
@@ -40,13 +41,13 @@ function submit(fields: Record<string, string | File>, getClientAddress = () => 
 const rows = (table: string) => database().prepare(`SELECT * FROM ${table}`).all().map(row => ({ ...row }));
 const logs = () => write.mock.calls.map((call: unknown[]) => JSON.parse(String(call[0])));
 
-it('refuses a wrong setup key, stores nothing and never sends the key back', async () => {
+it('refuses a wrong setup key, stores nothing and never sends the key or the password back', async () => {
   const result = await submit({ ...typed, setupKey: 'wrong', contactPhone: '1' });
   const values: Partial<typeof typed> = { ...typed, contactPhone: '1' };
   delete values.setupKey;
   delete values.ownerPassword;
   expect(result).toMatchObject({ status: 403, data: { wrongKey: true, invalid: [], values } });
-  expect(JSON.stringify(result)).not.toContain('wrong"');
+  expect(JSON.stringify(result)).not.toMatch(/wrong"|segredo/);
   expect(rows('owners')).toEqual([]);
   expect(logs()).toEqual([expect.objectContaining({ status: 403, path: '/parear', message: 'Setup key is wrong' })]);
 });
@@ -77,6 +78,7 @@ it.each([
 it('names every wrong field of both people, stores nothing and logs no personal data', async () => {
   const result = await submit({ ...typed, ownerEmail: 'secret', contactPhone: '1234' });
   expect(result).toMatchObject({ status: 400, data: { wrongKey: false, invalid: ['ownerEmail', 'contactPhone'], values: { ownerEmail: 'secret', contactPhone: '1234' } } });
+  expect(JSON.stringify(result)).not.toContain('segredo');
   expect(rows('owners')).toEqual([]);
   expect(logs()).toEqual([expect.objectContaining({ status: 400, message: 'Form is not valid: ownerEmail, contactPhone' })]);
 });
@@ -124,4 +126,17 @@ it('keeps nothing when the code cannot be stored, neither a new owner nor a new 
   }
   expect(rows('owners')).toEqual(before);
   expect(await ownerWith(database(), { phone: typed.ownerPhone, password: typed.ownerPassword }, { network: '203.0.113.7', now: Date.now() })).toMatchObject({ role: 'owner' });
+});
+
+it('sets the password again when the form is sent again, and signs the owner out', async () => {
+  await submit(typed);
+  const now = Date.now();
+  const signIn = (password: string) => ownerWith(database(), { phone: typed.ownerPhone, password }, { network: '203.0.113.7', now });
+  const owner = await signIn(typed.ownerPassword);
+  const session = startSession(database(), owner as Parameters<typeof startSession>[1], now);
+  expect(personWith(database(), session, now)).toEqual(owner);
+  await submit({ ...typed, ownerPassword: 'senha bem nova' });
+  expect(personWith(database(), session, now)).toBeNull();
+  expect(await signIn(typed.ownerPassword)).toBe('wrong');
+  expect(await signIn('senha bem nova')).toEqual(owner);
 });
