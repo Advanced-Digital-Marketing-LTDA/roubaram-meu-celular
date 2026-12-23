@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import { expect, test as base } from '@playwright/test';
 
 type AllowedResponse = { path: string; status: number };
@@ -7,11 +8,16 @@ type Options = {
   allowedResponses: AllowedResponse[];
 };
 
+/** The header by which the proxy in front of the relay tells it a visitor's address. */
+export const fromNewAddress = () => ({ 'x-forwarded-for': `10.${randomInt(256)}.${randomInt(256)}.${randomInt(256)}` });
+
 const isAllowed = (allowed: AllowedResponse[], url: string, status: number) =>
   allowed.some(response => response.status === status && new URL(url).pathname === response.path);
 
 /** Fails any test whose page throws, logs a console error, loses a request or gets an unexpected error response. */
 export const test = base.extend<Options & { browserProblems: string[] }>({
+  // Each test is another visitor, so the tests do not use up each other's tries.
+  extraHTTPHeaders: ({}, use) => use(fromNewAddress()),
   allowedResponses: [[], { option: true }],
   browserProblems: [
     async ({ page, allowedResponses }, use) => {

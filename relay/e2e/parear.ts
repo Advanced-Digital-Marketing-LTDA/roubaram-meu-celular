@@ -9,11 +9,13 @@ function readSetupKey(): string {
 }
 export const setupKey = readSetupKey();
 
+export const ownerPassword = 'segredo longo';
+
 export const newNumber = () => `+5511${randomInt(100_000_000, 1_000_000_000)}`;
 
 export async function fillForm(page: Page, changes: Record<string, string> = {}) {
   const values = {
-    setupKey, ownerName: 'Ana', ownerPhone: newNumber(), ownerWhatsapp: '', ownerEmail: 'ana@example.com',
+    setupKey, ownerPassword, ownerName: 'Ana', ownerPhone: newNumber(), ownerWhatsapp: '', ownerEmail: 'ana@example.com',
     contactName: 'Caio', contactPhone: newNumber(), contactWhatsapp: newNumber(), contactEmail: 'caio@example.com', ...changes
   };
   await page.goto('/parear', { waitUntil: 'networkidle' });
@@ -45,11 +47,11 @@ export function newPhone() {
   return { signText, pair };
 }
 
-/** Pairs a new phone through /parear, and gives its id and a way to sign. */
+/** Pairs a new phone through /parear, and gives its id, a way to sign, and the numbers of its owner and contact. */
 export async function pairedPhone(page: Page, request: APIRequestContext) {
-  await fillForm(page);
+  const { ownerPhone, contactPhone } = await fillForm(page);
   const { signText, pair } = newPhone();
   const answer = await pair(request, codeIn((await submitForm(page)).html));
   expect(answer.status()).toBe(201);
-  return { phoneId: (await answer.json()).phoneId as string, signText };
+  return { phoneId: (await answer.json()).phoneId as string, signText, ownerPhone, contactPhone };
 }

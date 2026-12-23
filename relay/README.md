@@ -22,14 +22,14 @@ Only functionality, property and mutation tests:
 - `npm test` runs Vitest. Property tests use fast-check.
 - `npm run test:mutation` runs Stryker on every source file and fails below an 80% mutation score or if any mutant crashes or is ignored, because Stryker leaves those out of the score.
 - `node scripts/mutate-changed.mjs origin/main` runs Stryker on the source files changed since `origin/main`, and on the sources of changed tests. It fails if their mutation score is below 80%, if any mutant crashes or is ignored, or if a changed file is neither mutated nor covered by the E2E suite (`src/app.html` and `.svelte` files). Type declarations (`.d.ts`) and the gate's own entry scripts (`scripts/mutate-changed.mjs`, `scripts/scan-secrets.mjs`) are skipped. Run it from `relay/`. CI runs it on every pull request, from the base branch's copy of the script, `changed-files.mjs` and the Stryker configs, so a change to those files takes effect there once it is merged. `package.json`, the lockfile, the Vitest config and the full `npm run test:mutation` run come from the pull request itself.
-- `npm run test:e2e` runs Playwright against a running relay, on a desktop and a phone viewport. Set `APP_URL` to the relay, `EXPECTED_COMMIT` to the commit it was built from and `SETUP_KEY` to the relay's setup key. CI runs it against the production image.
+- `npm run test:e2e` runs Playwright against a running relay, on a desktop and a phone viewport. Set `APP_URL` to the relay, `EXPECTED_COMMIT` to the commit it was built from and `SETUP_KEY` to the relay's setup key. CI runs it against the production image. `e2e/start-relay.sh` starts that image.
 - `npm run scan:secrets` runs secretlint on every tracked file in the repo, relay and android. CI runs it on every pull request.
 
 No test may call 190.
 
 ## Pairing a phone
 
-Open `/parear`, type the setup key, and fill in the owner and the trusted contact. The page shows a QR code that pairs one phone and works for 10 minutes. A new code for the same owner replaces the earlier one. Sending the form again with the same owner phone number updates both people and gives a code for another phone. The trusted contact changes only here, never from a phone, so a thief holding the phone cannot take over the alerts.
+Open `/parear`, type the setup key, and fill in the owner, a password for the owner and the trusted contact. The contact needs a different number from the owner's, because sign-in codes sent to the owner's would reach a thief. The page shows a QR code that pairs one phone and works for 10 minutes. A new code for the same owner replaces the earlier one. Sending the form again with the same owner phone number updates both people, sets the password again, signs the owner out everywhere and gives a code for another phone. The trusted contact changes only here, never from a phone, so a thief holding the phone cannot take over the alerts.
 
 The QR code holds `<ORIGIN>/parear#<code>`. The phone makes a P-256 key pair, keeps the private key, and sends:
 
@@ -41,6 +41,16 @@ POST /api/v1/pair
 The signature covers `RMC1-PAIR`, the code and the public key, joined by line feeds. The answer is `201 {"phoneId": "..."}`. A phone that never gets the answer makes a new key and scans a new QR code.
 
 ## Stolen and Parar
+
+The page to sign in and give commands comes in a later change.
+
+- Limits count by phone number and by the network the visitor comes from, so a stranger elsewhere uses up their own tries, not the owner's. A network is one IPv4 address, or the first 64 bits of an IPv6 one. People behind the same address share its tries; switching between Wi-Fi and mobile data changes it. The log names the limit that was reached.
+
+  | | From one network, for one number | For one number in all | From one network in all |
+  | --- | --- | --- | --- |
+  | Wrong passwords in 15 minutes | 10 | 100 | 30 |
+
+- A sign-in lasts 12 hours. A contact replaced on `/parear` is out at once.
 
 A paired phone asks for its commands with a signed request, one after the other:
 
@@ -102,7 +112,7 @@ Fields the relay does not know, also in the media query, are stored with the rep
 
 ## Database
 
-Owners, trusted contacts, pairing codes (hashed), sessions (hashed), phones, commands, request numbers, the timeline and its files are in SQLite, built into Node, in `relay.db` inside `DATA_DIR`. A request fails with a logged error if the folder is missing or the database comes from another version of the relay.
+Owners, their passwords (hashed), trusted contacts, pairing codes (hashed), sessions (hashed), sign-in tries, phones, commands, request numbers, the timeline and its files are in SQLite, built into Node, in `relay.db` inside `DATA_DIR`. A request fails with a logged error if the folder is missing or the database comes from another version of the relay. Tries hold the phone number and the network they came from. Those older than 15 minutes are deleted when the next one comes.
 
 ## Error logging
 
@@ -123,6 +133,7 @@ Traffic that is not a valid HTTP request, or whose headers never finish arriving
 | `BODY_SIZE_LIMIT` | Largest request the relay takes. The Dockerfile sets `2M`; a 10-second video is about 0.6 MB |
 | `SOURCE_COMMIT` | Required build input: full commit SHA from Coolify, or `local`. The build fails without it. `/build.json` reports it |
 | `DATA_DIR` | Existing folder for the database. Coolify: `/data`, on persistent storage |
+| `ADDRESS_HEADER` | Header in which the proxy gives a visitor's address, for the limits on sign-in. Coolify: `x-forwarded-for`. SvelteKit reads the last address in it, so the proxy that visitors reach must be the only one in front. Without the variable or the header, `/parear` and every sign-in fail with a logged error |
 | `SETUP_KEY` | Key Andrew types on `/parear`, 32 characters or more |
 | `TWILIO_ACCOUNT_SID` | Twilio account SID for SMS and voice alerts |
 | `TWILIO_AUTH_TOKEN` | Twilio auth token |
@@ -132,11 +143,11 @@ Andrew enters the provider values in Coolify as runtime variables. `.env.example
 
 ## Docker and Coolify
 
-Coolify builds only this folder. In the Coolify application, set Base Directory `/relay`, the Dockerfile build pack, Dockerfile location `/Dockerfile`, port `3000`, and runtime `HOST=0.0.0.0`, `PORT=3000`, `ORIGIN`, `DATA_DIR=/data` and `SETUP_KEY`. Add persistent storage mounted at `/data`; without it, every deploy starts with an empty database. Turn on source commit availability in Advanced → Build.
+Coolify builds only this folder. In the Coolify application, set Base Directory `/relay`, the Dockerfile build pack, Dockerfile location `/Dockerfile`, port `3000`, and runtime `HOST=0.0.0.0`, `PORT=3000`, `ORIGIN`, `ADDRESS_HEADER=x-forwarded-for`, `DATA_DIR=/data` and `SETUP_KEY`. `/parear` fails without them. Add persistent storage mounted at `/data`; without it, every deploy starts with an empty database. Turn on source commit availability in Advanced → Build.
 
 ```sh
 docker build --build-arg SOURCE_COMMIT=local -t rmc-relay .
-docker run --rm -p 127.0.0.1:3000:3000 -e ORIGIN=http://localhost:3000 -e DATA_DIR=/data -e SETUP_KEY -v rmc-data:/data rmc-relay
+docker run --rm -p 127.0.0.1:3000:3000 -e ORIGIN=http://localhost:3000 -e ADDRESS_HEADER=x-forwarded-for -e DATA_DIR=/data -e SETUP_KEY -v rmc-data:/data rmc-relay
 ```
 
 Check the home page, a missing route returning 404, `/healthz` returning `ok`, and `/build.json` matching the deployed revision. The page blocks indexing.

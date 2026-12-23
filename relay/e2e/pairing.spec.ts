@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { encode } from 'uqr';
 import { expect, test } from './fixtures.js';
-import { codeIn, fillForm, newNumber, newPhone, setupKey, submitForm } from './parear.js';
+import { codeIn, fillForm, newNumber, newPhone, ownerPassword, setupKey, submitForm } from './parear.js';
 
 const fitsViewport = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 
@@ -57,6 +57,7 @@ test.describe('wrong field', () => {
     await expect(marked).toHaveAttribute('name', 'contactPhone');
     await marked.fill(newNumber());
     await page.locator('input[name="setupKey"]').fill(setupKey);
+    await page.locator('input[name="ownerPassword"]').fill(ownerPassword);
     expect((await submitForm(page)).status).toBe(200);
     await expect(page.locator('main svg')).toBeVisible();
   });
