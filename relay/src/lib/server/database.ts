@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { dataDir } from './settings.js';
 
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 const SCHEMA = `
   CREATE TABLE owners (
     id TEXT PRIMARY KEY,
@@ -48,6 +48,38 @@ const SCHEMA = `
   CREATE TABLE media (
     entry_id INTEGER PRIMARY KEY REFERENCES timeline (id),
     content BLOB NOT NULL
+  ) STRICT;
+  CREATE TABLE owner_passwords (
+    owner_id TEXT PRIMARY KEY REFERENCES owners (id),
+    hash TEXT NOT NULL
+  ) STRICT;
+  CREATE TABLE password_tries (
+    id TEXT PRIMARY KEY,
+    phone TEXT NOT NULL,
+    tried_at INTEGER NOT NULL
+  ) STRICT;
+  CREATE TABLE sign_in_codes (
+    id TEXT PRIMARY KEY,
+    phone TEXT NOT NULL,
+    code_hash TEXT NOT NULL,
+    sent_at INTEGER NOT NULL,
+    tries_left INTEGER NOT NULL
+  ) STRICT;
+  CREATE TABLE sessions (
+    token_hash TEXT PRIMARY KEY,
+    owner_id TEXT REFERENCES owners (id),
+    contact_phone TEXT,
+    expires_at INTEGER NOT NULL,
+    CHECK ((owner_id IS NULL) <> (contact_phone IS NULL))
+  ) STRICT;
+  CREATE TABLE commands (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    phone_id TEXT NOT NULL REFERENCES phones (id),
+    command TEXT NOT NULL CHECK (command IN ('stolen', 'stop')),
+    role TEXT NOT NULL,
+    name TEXT NOT NULL,
+    given_at INTEGER NOT NULL,
+    received_at INTEGER
   ) STRICT;
   PRAGMA user_version = ${SCHEMA_VERSION};
 `;

@@ -1,0 +1,104 @@
+import type { APIRequestContext, Page } from '@playwright/test';
+import { requestText } from '../src/lib/server/signatures.js';
+import { expect, test } from './fixtures.js';
+import { newNumber, ownerPassword, pairedPhone } from './parear.js';
+
+const FAKE_TWILIO = 'http://127.0.0.1:4331';
+
+type Phone = Awaited<ReturnType<typeof pairedPhone>>;
+
+function askForCommand(request: APIRequestContext, { phoneId, signText }: Phone, number: number, after: number) {
+  const path = `/api/v1/command?after=${after}`;
+  const signature = signText(requestText({ method: 'GET', path, phoneId, number: String(number), body: Buffer.alloc(0) }));
+  return request.get(path, { headers: { 'x-rmc-phone': phoneId, 'x-rmc-number': String(number), 'x-rmc-signature': signature } });
+}
+
+const button = (page: Page, action: string) => page.locator(`form[action="?/${action}"] button`);
+const status = (page: Page) => page.locator('[data-command]');
+
+async function askForCode(page: Page, phone: string) {
+  await page.goto('/', { waitUntil: 'networkidle' });
+  await page.locator('#contactPhone').fill(phone);
+  await button(page, 'code').click();
+  await expect(page.locator('#code')).toBeVisible();
+}
+
+async function signInOwner(page: Page, phone: string, password: string) {
+  await page.goto('/', { waitUntil: 'networkidle' });
+  await page.locator('#ownerPhone').fill(phone);
+  await page.locator('#password').fill(password);
+  await button(page, 'owner').click();
+}
+
+test('the contact signs in by SMS and starts and stops stolen mode on a waiting phone', async ({ page, request }) => {
+  const phone = await pairedPhone(page, request);
+  await askForCode(page, phone.contactPhone);
+  const message = await (await request.get(FAKE_TWILIO, { params: { to: phone.contactPhone } })).text();
+  await page.locator('#code').fill(String(/\d{6}/.exec(message)));
+  await button(page, 'contact').click();
+  await expect(page.locator(`[data-phone="${phone.phoneId}"]`)).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+  let last = 0;
+  for (const [index, command] of ['stolen', 'stop'].entries()) {
+    const waiting = askForCommand(request, phone, index + 1, last);
+    await button(page, command).click();
+    const answer = await waiting;
+    expect(answer.status()).toBe(200);
+    const given = await answer.json();
+    expect(given).toMatchObject({ command });
+    await expect(status(page)).toHaveAttribute('data-command', command);
+    await expect(status(page)).toHaveAttribute('data-received', 'false');
+    last = given.commandId;
+  }
+
+  // The phone's next request says it has the command. It is held, and the page shows the news by itself.
+  const held = askForCommand(request, phone, 3, last);
+  await expect(status(page)).toHaveAttribute('data-received', 'true', { timeout: 10_000 });
+  await button(page, 'stolen').click();
+  expect(await (await held).json()).toMatchObject({ command: 'stolen' });
+
+  await button(page, 'signOut').click();
+  await expect(page.locator('#ownerPhone')).toBeVisible();
+  await page.reload();
+  await expect(page.locator('[data-phone]')).toHaveCount(0);
+});
+
+test('the owner signs in by password from any phone, and can only say it was stolen', async ({ page, request }) => {
+  const phone = await pairedPhone(page, request);
+  await signInOwner(page, phone.ownerPhone, ownerPassword);
+  await expect(button(page, 'stolen')).toBeVisible();
+  await expect(button(page, 'stop')).toHaveCount(0);
+  await button(page, 'stolen').click();
+  await expect(status(page)).toHaveAttribute('data-command', 'stolen');
+  expect(await (await askForCommand(request, phone, 1, 0)).json()).toMatchObject({ command: 'stolen' });
+});
+
+test('a number that is no contact gets no SMS', async ({ page, request }) => {
+  const number = newNumber();
+  await askForCode(page, number);
+  expect((await request.get(FAKE_TWILIO, { params: { to: number } })).status()).toBe(404);
+});
+
+test.describe('without JavaScript', () => {
+  test.use({ javaScriptEnabled: false });
+
+  test('the owner can still say it was stolen', async ({ page, request }) => {
+    const phone = await pairedPhone(page, request);
+    await signInOwner(page, phone.ownerPhone, ownerPassword);
+    await button(page, 'stolen').click();
+    await expect(status(page)).toHaveAttribute('data-command', 'stolen');
+  });
+});
+
+test.describe('wrong password', () => {
+  test.use({ allowedResponses: [{ path: '/', status: 403 }] });
+
+  test('a wrong password keeps the number and shows no phone', async ({ page, request }) => {
+    const phone = await pairedPhone(page, request);
+    await signInOwner(page, phone.ownerPhone, 'outra senha');
+    await expect(page.locator('#owner-problem')).toBeVisible();
+    await expect(page.locator('#ownerPhone')).toHaveValue(phone.ownerPhone);
+    await expect(page.locator('[data-phone]')).toHaveCount(0);
+  });
+});

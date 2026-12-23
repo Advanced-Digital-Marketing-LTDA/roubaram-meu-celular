@@ -1,0 +1,140 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { Cookies } from '@sveltejs/kit';
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { database } from '#lib/server/database.js';
+import { hashPassword } from '#lib/server/passwords.js';
+import { saveOwner } from '#lib/server/people.js';
+import { savePassword } from '#lib/server/signin.js';
+import { sendSms } from '#lib/server/sms.js';
+import { actions, load } from './+page.server';
+
+vi.mock('#lib/server/sms.js', () => ({ sendSms: vi.fn() }));
+const sms = vi.mocked(sendSms);
+const OWNER = '+5511900000001';
+const CONTACT = '+5511900000002';
+const PASSWORD = 'segredo longo';
+const person = (name: string, phone: string) => ({ name, phone, whatsapp: null, email: 'a@example.com' });
+const dir = mkdtempSync(join(tmpdir(), 'rmc-'));
+let jar: Map<string, string>;
+let setCookie: ReturnType<typeof vi.fn>;
+const dropCookie = vi.fn((name: string, _options: { path: string }) => jar.delete(name));
+let write: ReturnType<typeof vi.spyOn>;
+
+beforeAll(async () => {
+  vi.stubEnv('DATA_DIR', dir);
+  const db = database();
+  const ownerId = saveOwner(db, person('Ana', OWNER), person('Caio', CONTACT), 1);
+  savePassword(db, ownerId, await hashPassword(PASSWORD));
+  db.prepare("INSERT INTO phones (id, owner_id, public_key, paired_at) VALUES ('p1', ?, 'k', 1)").run(ownerId);
+});
+beforeEach(() => {
+  jar = new Map();
+  setCookie = vi.fn((name: string, value: string) => jar.set(name, value));
+  sms.mockReset();
+  write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+  write.mockClear();
+  database().exec('DELETE FROM sign_in_codes; DELETE FROM password_tries; DELETE FROM sessions; DELETE FROM commands');
+});
+afterAll(() => {
+  database().close();
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+  rmSync(dir, { recursive: true });
+});
+
+const cookies = () => ({ get: (name: string) => jar.get(name), set: setCookie, delete: dropCookie }) as unknown as Cookies;
+type Action = keyof typeof actions;
+function submit(action: Action, fields: Record<string, string | File> = {}) {
+  const body = new FormData();
+  for (const [name, value] of Object.entries(fields)) body.set(name, value);
+  const url = new URL(`https://relay.example/?/${action}`);
+  return Promise.resolve().then(() => actions[action]({ request: new Request(url, { method: 'POST', body }), url, cookies: cookies() } as Parameters<typeof actions.owner>[0]));
+}
+const setHeaders = vi.fn();
+const shown = () => load({ cookies: cookies(), setHeaders }).signedIn;
+const logs = () => write.mock.calls.map((call: unknown[]) => JSON.parse(String(call[0])));
+const goesHome = { status: 303, location: '/' };
+const signInOwner = () => expect(submit('owner', { phone: '+55 11 90000-0001', password: PASSWORD })).rejects.toMatchObject(goesHome);
+const sentCode = () => String(/codigo e (\d{6})\./.exec(sms.mock.calls.at(-1)![1])?.[1]);
+
+async function signInContact() {
+  const result = await submit('code', { phone: CONTACT }) as { codeId: string };
+  const code = sentCode();
+  await expect(submit('contact', { phone: CONTACT, codeId: result.codeId, code: `${code.slice(0, 3)} ${code.slice(3)}` })).rejects.toMatchObject(goesHome);
+}
+
+it('shows nobody signed in to a visitor, and keeps the page out of every cache', () => {
+  expect(shown()).toBeNull();
+  jar.set('rmc-session', 'other');
+  expect(shown()).toBeNull();
+  expect(setHeaders).toHaveBeenCalledWith({ 'cache-control': 'private, no-store' });
+});
+
+it('signs the owner in by password, who can say it was stolen but not stop', async () => {
+  await signInOwner();
+  expect(setCookie).toHaveBeenCalledWith('rmc-session', expect.any(String), { path: '/', maxAge: 43_200, sameSite: 'lax' });
+  expect(shown()).toMatchObject({ role: 'owner', phones: [{ phoneId: 'p1', command: null }] });
+  await expect(submit('stolen', { phoneId: 'p1' })).rejects.toMatchObject(goesHome);
+  await expect(submit('stop', { phoneId: 'p1' })).rejects.toMatchObject({ status: 403 });
+  expect(shown()).toMatchObject({ phones: [{ command: 'stolen', receivedAt: null }] });
+  expect(sms).not.toHaveBeenCalled();
+});
+
+it('signs the contact in with the code from the SMS, who can also stop', async () => {
+  await signInContact();
+  expect(sms).toHaveBeenCalledExactlyOnceWith(CONTACT, expect.any(String));
+  expect(shown()).toMatchObject({ role: 'contact', phones: [{ phoneId: 'p1' }] });
+  await expect(submit('stop', { phoneId: 'p1' })).rejects.toMatchObject(goesHome);
+  expect(shown()).toMatchObject({ phones: [{ command: 'stop' }] });
+});
+
+it('signs out here and on the relay', async () => {
+  await signInOwner();
+  const token = jar.get('rmc-session')!;
+  await expect(submit('signOut')).rejects.toMatchObject(goesHome);
+  expect(jar.size).toBe(0);
+  expect(dropCookie).toHaveBeenCalledWith('rmc-session', { path: '/' });
+  jar.set('rmc-session', token);
+  expect(shown()).toBeNull();
+  jar.clear();
+  await expect(submit('signOut')).rejects.toMatchObject(goesHome);
+});
+
+it.each([
+  ['owner', { phone: '11900000001', password: PASSWORD }, 400, { form: 'owner', problem: 'number', phone: '11900000001' }],
+  ['owner', { phone: OWNER, password: 'outra senha' }, 403, { form: 'owner', problem: 'password', phone: OWNER }],
+  ['code', { phone: new File(['x'], 'x') }, 400, { form: 'contact', problem: 'number', phone: '' }],
+  ['contact', { phone: CONTACT, codeId: 'none', code: '123456' }, 403, { form: 'contact', problem: 'code', phone: CONTACT, codeId: 'none' }],
+  ['stolen', { phoneId: 'p1' }, 401, { form: 'contact', problem: 'signedOut', phone: '' }],
+  ['stop', { phoneId: 'p1' }, 401, { form: 'contact', problem: 'signedOut', phone: '' }]
+] as const)('refuses %s with %j, and logs it without what was typed', async (action, fields, status, data) => {
+  expect(await submit(action, fields)).toMatchObject({ status, data });
+  expect(logs()).toEqual([expect.objectContaining({ status, path: '/', name: 'Refusal', message: expect.stringMatching(/\w/) })]);
+  for (const typed of Object.values(fields)) if (typed !== 'p1' && typed !== 'none') expect(JSON.stringify(logs())).not.toContain(typed);
+  expect(setCookie).not.toHaveBeenCalled();
+  expect(shown()).toBeNull();
+});
+
+it('says when a number has tried too many passwords', async () => {
+  for (let index = 0; index < 10; index += 1) await submit('owner', { phone: OWNER, password: 'curta' });
+  expect(await submit('owner', { phone: OWNER, password: PASSWORD })).toMatchObject({ status: 429, data: { problem: 'tooManyTries' } });
+  expect(logs().at(-1)).toMatchObject({ status: 429, message: 'Too many wrong passwords' });
+});
+
+it('answers alike for a number that is no contact, and sends it nothing', async () => {
+  for (const phone of [CONTACT, '+5511900000009']) {
+    expect(await submit('code', { phone })).toEqual({ form: 'contact', phone, codeId: expect.any(String), problem: undefined });
+    expect(await submit('code', { phone })).toMatchObject({ status: 429, data: { problem: 'tooManyCodes', phone } });
+    expect(logs().at(-1)).toMatchObject({ status: 429, message: 'Too many sign-in codes' });
+  }
+  expect(sms).toHaveBeenCalledOnce();
+});
+
+it('logs an SMS that failed, and lets the contact ask again at once', async () => {
+  sms.mockRejectedValueOnce(new Error('Twilio is down'));
+  expect(await submit('code', { phone: CONTACT })).toMatchObject({ status: 502, data: { form: 'contact', problem: 'notSent', phone: CONTACT } });
+  expect(logs()).toEqual([expect.objectContaining({ level: 'error', kind: 'app', status: 502, name: 'Error', message: 'Twilio is down' })]);
+  await signInContact();
+});

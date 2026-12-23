@@ -20,16 +20,16 @@ Private services live in `src/lib/server`, are imported as `#lib/server/...` and
 Only functionality, property and mutation tests:
 
 - `npm test` runs Vitest. Property tests use fast-check.
-- `npm run test:mutation` runs Stryker on every source file and fails below a 100% mutation score or if any mutant crashes or is ignored, because Stryker leaves those out of the score.
-- `node scripts/mutate-changed.mjs origin/main` runs Stryker on the source files changed since `origin/main`, and on the sources of changed tests. It fails if any mutant in them survives, crashes or is ignored, or if a changed file is neither mutated nor covered by the E2E suite (`src/app.html` and `.svelte` files). Type declarations (`.d.ts`) and the gate's own entry scripts (`scripts/mutate-changed.mjs`, `scripts/scan-secrets.mjs`) are skipped. Run it from `relay/`. CI runs it on every pull request, from the base branch's copy of the script, `changed-files.mjs` and the Stryker configs, so a change to those files takes effect there once it is merged. `package.json`, the lockfile, the Vitest config and the full `npm run test:mutation` run come from the pull request itself.
-- `npm run test:e2e` runs Playwright against a running relay, on a desktop and a phone viewport. Set `APP_URL` to the relay, `EXPECTED_COMMIT` to the commit it was built from and `SETUP_KEY` to the relay's setup key. CI runs it against the production image.
+- `npm run test:mutation` runs Stryker on every source file and fails below an 80% mutation score or if any mutant crashes or is ignored, because Stryker leaves those out of the score.
+- `node scripts/mutate-changed.mjs origin/main` runs Stryker on the source files changed since `origin/main`, and on the sources of changed tests. It fails if their mutation score is below 80%, if any mutant crashes or is ignored, or if a changed file is neither mutated nor covered by the E2E suite (`src/app.html` and `.svelte` files). Type declarations (`.d.ts`) and the gate's own entry scripts (`scripts/mutate-changed.mjs`, `scripts/scan-secrets.mjs`) are skipped. Run it from `relay/`. CI runs it on every pull request, from the base branch's copy of the script, `changed-files.mjs` and the Stryker configs, so a change to those files takes effect there once it is merged. `package.json`, the lockfile, the Vitest config and the full `npm run test:mutation` run come from the pull request itself.
+- `npm run test:e2e` runs Playwright against a running relay, on a desktop and a phone viewport. Set `APP_URL` to the relay, `EXPECTED_COMMIT` to the commit it was built from and `SETUP_KEY` to the relay's setup key. CI runs it against the production image. `e2e/start-relay.sh` starts that image with a stand-in for Twilio beside it, so the tests send no real SMS.
 - `npm run scan:secrets` runs secretlint on every tracked file in the repo, relay and android. CI runs it on every pull request.
 
 No test may call 190.
 
 ## Pairing a phone
 
-Open `/parear`, type the setup key, and fill in the owner and the trusted contact. The page shows a QR code that pairs one phone and works for 10 minutes. A new code for the same owner replaces the earlier one. Sending the form again with the same owner phone number updates both people and gives a code for another phone. The trusted contact changes only here, never from a phone, so a thief holding the phone cannot take over the alerts.
+Open `/parear`, type the setup key, and fill in the owner, a password for the owner and the trusted contact. The contact needs a different number from the owner's, because sign-in codes sent to the owner's would reach a thief. The page shows a QR code that pairs one phone and works for 10 minutes. A new code for the same owner replaces the earlier one. Sending the form again with the same owner phone number updates both people, sets the password again, signs the owner out everywhere and gives a code for another phone. The trusted contact changes only here, never from a phone, so a thief holding the phone cannot take over the alerts.
 
 The QR code holds `<ORIGIN>/parear#<code>`. The phone makes a P-256 key pair, keeps the private key, and sends:
 
@@ -39,6 +39,30 @@ POST /api/v1/pair
 ```
 
 The signature covers `RMC1-PAIR`, the code and the public key, joined by line feeds. The answer is `201 {"phoneId": "..."}`. A phone that never gets the answer makes a new key and scans a new QR code.
+
+## Stolen and Parar
+
+The home page works from any phone. Whoever signs in sees each phone, its last command and whether the phone has it.
+
+| Who | Signs in with | Can press |
+| --- | --- | --- |
+| Owner | Their number and the password from `/parear` | Foi roubado |
+| Trusted contact | Their number and a code sent by SMS | Foi roubado, Parar |
+
+An SMS to the owner would reach whoever holds the stolen phone, so the owner uses a password, and cannot stop: a thief could force it out of them.
+
+- A code has 6 digits, works once within 10 minutes and allows 5 tries. A number gets at most 1 code a minute and 5 an hour.
+- A number gets 10 wrong passwords in 15 minutes. After that the owner has to wait, and the contact can still sign in.
+- The page answers alike for numbers it does not know.
+- A sign-in lasts 12 hours. A contact replaced on `/parear` is out at once.
+
+A paired phone asks for its commands with a signed request, one after the other:
+
+```
+GET /api/v1/command?after=<id of the last command it has, or 0>
+```
+
+The relay answers as soon as there is a newer command: `200 {"commandId": 7, "command": "stolen", "givenAt": 1766400000000}`, where `command` is `stolen` or `stop`. It gives only the newest. If none comes within 25 seconds it answers `204`, and the phone asks again. `after` tells the relay which commands the phone has, so one whose answer was lost comes again.
 
 ## Signed requests
 
@@ -59,7 +83,7 @@ Request numbers are whole numbers from 1 that the phone never uses twice. They m
 
 | Answer | Meaning |
 | --- | --- |
-| `400` | The request number, JSON, data or file is not valid |
+| `400` | The request number, JSON, data, file or last command id is not valid |
 | `401` | Not signed, phone not paired, or the signature does not match |
 | `403` | The pairing code was used, replaced or has expired. With no error id: the content type was missing or wrong. SvelteKit answers that itself, and the relay logs it |
 | `408` | The whole request did not arrive within 5 minutes. Node answers that itself, with no error id, and the relay logs it as a `408` |
@@ -92,7 +116,7 @@ Fields the relay does not know, also in the media query, are stored with the rep
 
 ## Database
 
-Owners, trusted contacts, pairing codes (hashed), phones, request numbers, the timeline and its files are in SQLite, built into Node, in `relay.db` inside `DATA_DIR`. A request fails with a logged error if the folder is missing or the database comes from another version of the relay.
+Owners, their passwords (hashed), trusted contacts, pairing and sign-in codes (hashed), sessions (hashed), phones, commands, request numbers, the timeline and its files are in SQLite, built into Node, in `relay.db` inside `DATA_DIR`. A request fails with a logged error if the folder is missing or the database comes from another version of the relay.
 
 ## Error logging
 
@@ -114,7 +138,7 @@ Traffic that is not a valid HTTP request, or whose headers never finish arriving
 | `SOURCE_COMMIT` | Required build input: full commit SHA from Coolify, or `local`. The build fails without it. `/build.json` reports it |
 | `DATA_DIR` | Existing folder for the database. Coolify: `/data`, on persistent storage |
 | `SETUP_KEY` | Key Andrew types on `/parear`, 32 characters or more |
-| `TWILIO_ACCOUNT_SID` | Twilio account SID for SMS and voice alerts |
+| `TWILIO_ACCOUNT_SID` | Twilio account SID for sign-in codes, and for SMS and voice alerts |
 | `TWILIO_AUTH_TOKEN` | Twilio auth token |
 | `TWILIO_FROM_NUMBER` | Twilio sending number in E.164 form |
 

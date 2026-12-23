@@ -5,11 +5,12 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vite
 import { database } from '#lib/server/database.js';
 import { sha256Hex } from '#lib/server/signatures.js';
 import { qrPath } from '#lib/server/qr.js';
+import { ownerWith } from '#lib/server/signin.js';
 import { actions } from './+page.server';
 
 const KEY = 'k'.repeat(32);
 const typed = {
-  setupKey: KEY,
+  setupKey: KEY, ownerPassword: 'segredo longo',
   ownerName: 'Ana', ownerPhone: '+5511900000001', ownerWhatsapp: '', ownerEmail: 'ana@example.com',
   contactName: 'Caio', contactPhone: '+5511900000002', contactWhatsapp: '+5511900000003', contactEmail: 'caio@example.com'
 };
@@ -40,7 +41,7 @@ const logs = () => write.mock.calls.map((call: unknown[]) => JSON.parse(String(c
 
 it('refuses a wrong setup key, stores nothing and never sends the key back', async () => {
   const result = await submit({ ...typed, setupKey: 'wrong', contactPhone: '1' });
-  const { setupKey, ...values } = { ...typed, contactPhone: '1' };
+  const { setupKey, ownerPassword, ...values } = { ...typed, contactPhone: '1' };
   expect(result).toMatchObject({ status: 403, data: { wrongKey: true, invalid: [], values } });
   expect(JSON.stringify(result)).not.toContain('wrong"');
   expect(rows('owners')).toEqual([]);
@@ -65,7 +66,12 @@ it('names every wrong field of both people, stores nothing and logs no personal 
   expect(logs()).toEqual([expect.objectContaining({ status: 400, message: 'Form is not valid: ownerEmail, contactPhone' })]);
 });
 
-it.each(['ownerPhone', 'contactPhone', 'ownerWhatsapp', 'contactWhatsapp'])('refuses a form where only %s is wrong', async field => {
+it('refuses a contact with the number of the owner, whose sign-in codes a thief would get', async () => {
+  expect(await submit({ ...typed, contactPhone: '+55 11 90000-0001' })).toMatchObject({ status: 400, data: { invalid: ['contactPhone'] } });
+  expect(rows('owners')).toEqual([]);
+});
+
+it.each(['ownerPhone', 'contactPhone', 'ownerWhatsapp', 'contactWhatsapp', 'ownerPassword'])('refuses a form where only %s is wrong', async field => {
   expect(await submit({ ...typed, [field]: '1234' })).toMatchObject({ status: 400, data: { invalid: [field] } });
   expect(rows('owners')).toEqual([]);
 });
@@ -86,6 +92,8 @@ it('stores both people and gives a QR code that opens this relay with the new co
   expect(stored).toMatchObject({ code_hash: sha256Hex(code), owner_id: owner.id });
   expect(Math.abs(Number(stored.expires_at) - Date.now() - 600_000)).toBeLessThan(60_000);
   expect(result.qr).toEqual(qrPath(result.link));
+  expect(JSON.stringify(result)).not.toContain('segredo');
+  expect(await ownerWith(database(), '+5511900000001', 'segredo longo', Date.now())).toEqual({ role: 'owner', ownerId: owner.id });
   expect(logs()).toEqual([]);
 });
 

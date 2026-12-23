@@ -14,7 +14,7 @@ const isAllowed = (allowed: AllowedResponse[], url: string, status: number) =>
 export const test = base.extend<Options & { browserProblems: string[] }>({
   allowedResponses: [[], { option: true }],
   browserProblems: [
-    async ({ page, allowedResponses }, use) => {
+    async ({ page, allowedResponses, javaScriptEnabled }, use) => {
       const problems: string[] = [];
       page.on('pageerror', error => problems.push(`page error: ${error.stack ?? error.message}`));
       page.on('console', message => {
@@ -29,6 +29,8 @@ export const test = base.extend<Options & { browserProblems: string[] }>({
         // A fetch or XHR comes from the app's own code, so an aborted one is always a problem.
         const startedByBrowser = !['fetch', 'xhr'].includes(request.resourceType());
         if (startedByBrowser && request.method() === 'GET' && request.failure()?.errorText === 'net::ERR_ABORTED') return;
+        // A browser with JavaScript off blocks each script the page names.
+        if (!javaScriptEnabled && request.failure()?.errorText === 'csp') return;
         problems.push(`request failed: ${request.method()} ${request.url()} ${request.failure()?.errorText}`);
       });
       page.on('response', response => {

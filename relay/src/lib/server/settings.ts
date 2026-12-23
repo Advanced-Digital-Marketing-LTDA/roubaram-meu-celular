@@ -23,3 +23,12 @@ export function origin(): string {
   if (address === null || !['http:', 'https:'].includes(address.protocol)) throw new Error('ORIGIN must be the public http or https address of the relay');
   return address.origin;
 }
+
+function required(name: string): string {
+  const value = process.env[name];
+  if (!value) throw new Error(`${name} must be set to send SMS`);
+  return value;
+}
+
+/** The Twilio account that sends the relay's SMS. */
+export const twilio = () => ({ accountSid: required('TWILIO_ACCOUNT_SID'), authToken: required('TWILIO_AUTH_TOKEN'), from: required('TWILIO_FROM_NUMBER') });
