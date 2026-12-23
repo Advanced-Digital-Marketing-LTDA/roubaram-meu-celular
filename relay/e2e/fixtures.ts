@@ -17,7 +17,7 @@ const isAllowed = (allowed: AllowedResponse[], url: string, status: number) =>
 /** Fails any test whose page throws, logs a console error, loses a request or gets an unexpected error response. */
 export const test = base.extend<Options & { browserProblems: string[] }>({
   // Each test is another visitor, so the tests do not use up each other's tries.
-  extraHTTPHeaders: ({}, use) => use(fromNewAddress()),
+  extraHTTPHeaders: ({ extraHTTPHeaders }, use) => use({ ...extraHTTPHeaders, ...fromNewAddress() }),
   allowedResponses: [[], { option: true }],
   browserProblems: [
     async ({ page, allowedResponses }, use) => {
