@@ -29,24 +29,14 @@ async function sendPassword(page: Page, phone: string, password: string) {
   await button(page, 'owner').click();
 }
 
-async function signInOwner(page: Page, phone: string, password: string) {
-  await page.goto('/', { waitUntil: 'networkidle' });
-  await sendPassword(page, phone, password);
-}
-
 /** Once the page has a later answer, it has dealt with every earlier one. */
 const settled = (page: Page) => page.evaluate(async () => (await fetch('/healthz')).text());
-
-/** The relay gets the form, but the page never gets the answer. */
-const loseAnswer = (page: Page, action: string) => page.route(`**/?/${action}`, async route => {
-  await route.fetch();
-  await route.abort();
-});
 
 /** Pairs a phone and signs its owner in. */
 async function signedInOwner(page: Page, request: APIRequestContext) {
   const phone = await pairedPhone(page, request);
-  await signInOwner(page, phone.ownerPhone, ownerPassword);
+  await page.goto('/', { waitUntil: 'networkidle' });
+  await sendPassword(page, phone.ownerPhone, ownerPassword);
   await expect(button(page, 'stolen')).toBeVisible();
   return phone;
 }
@@ -103,7 +93,8 @@ test('a stranger who uses up their tries does not lock the owner out', async ({ 
   const guess = { form: { phone: phone.ownerPhone, password: 'outra senha' }, headers: { accept: 'text/html' } };
   for (const refusal of [...Array<number>(10).fill(403), 429]) expect((await stranger.post('/?/owner', guess)).status()).toBe(refusal);
   await stranger.dispose();
-  await signInOwner(page, phone.ownerPhone, ownerPassword);
+  await page.goto('/', { waitUntil: 'networkidle' });
+  await sendPassword(page, phone.ownerPhone, ownerPassword);
   await expect(button(page, 'stolen')).toBeVisible();
 });
 
@@ -128,7 +119,8 @@ test.describe('refusals', () => {
     await expect(status(page)).toHaveAttribute('data-command', 'stolen');
     const held: { route: Route; response: Promise<APIResponse> }[] = [];
     await page.route('**/phones.json', route => { held.push({ route, response: route.fetch() }); });
-    const waiting = expect.poll(() => held.length);
+    const count = () => held.length;
+    const waiting = expect.poll(count);
     await page.clock.runFor(20_000);
     await waiting.toBe(4);
     const [first, second, answered, lost] = held;
@@ -144,7 +136,7 @@ test.describe('refusals', () => {
     expect(await page.locator('#offline').count()).toBe(1);
 
     await page.clock.runFor(15_000);
-    await expect.poll(() => held.length).toBe(7);
+    await expect.poll(count).toBe(7);
     const [older, failed, newest] = held.slice(4);
     await failed.route.abort();
     await settled(page);
@@ -161,8 +153,19 @@ test.describe('refusals', () => {
 
     await sendPassword(page, ownerPhone, 'outra senha');
     await expect(page.locator('#owner-problem')).toBeVisible();
+    const wrongFields = page.locator('input[aria-invalid="true"]');
+    await expect(wrongFields).toHaveCount(2);
+    await expect(page.locator('#password')).toHaveAccessibleDescription(/\w/);
     await expect(page.locator('#ownerPhone')).toHaveValue(ownerPhone);
     await expect(page.locator('[data-phone]')).toHaveCount(0);
+
+    await page.locator('#contactPhone').fill(newNumber());
+    await button(page, 'code').click();
+    await page.locator('#code').fill('0');
+    await button(page, 'contact').click();
+    await expect(wrongFields).toHaveId('code');
+    await expect(page.locator('#code')).toHaveAccessibleDescription(/\w/);
+
     await sendPassword(page, ownerPhone, ownerPassword);
     await expect(status(page)).toHaveAttribute('data-command', 'stolen');
     expect(await page.locator('#offline').count()).toBe(0);
@@ -207,7 +210,11 @@ test.describe('no answer', () => {
     await expect(page.locator('#no-answer')).toBeVisible();
     await expect(status(page)).toHaveCount(0);
     await page.unroute('**/?/stolen');
-    await loseAnswer(page, 'stolen');
+    // The relay gets the form, but the page never gets the answer.
+    await page.route(/\/\?\/(stolen|signOut)$/, async route => {
+      await route.fetch();
+      await route.abort();
+    });
     await button(page, 'stolen').click();
     await expect(status(page)).toHaveAttribute('data-received', 'false', { timeout: 10_000 });
     await expect(page.locator('#no-answer')).toHaveCount(0);
@@ -223,7 +230,6 @@ test.describe('no answer', () => {
     await button(page, 'stolen').click();
     expect((await held).status()).toBe(200);
 
-    await loseAnswer(page, 'signOut');
     await button(page, 'signOut').click();
     await expect(page.locator('#ownerPhone')).toBeVisible({ timeout: 10_000 });
     await expect(page.locator('#no-answer')).toHaveCount(0);

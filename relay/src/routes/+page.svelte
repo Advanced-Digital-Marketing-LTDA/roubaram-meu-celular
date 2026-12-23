@@ -16,6 +16,9 @@
     code: 'O código está errado ou venceu. Depois de 5 erros, peça outro código.',
     signedOut: 'O pedido não foi enviado. Entre de novo e aperte o botão outra vez.'
   };
+  /** Ties a field to the problem shown for it. */
+  const wrongFor = (shownIn: 'owner' | 'contact', ...about: (keyof typeof problems)[]) =>
+    form?.form === shownIn && about.some(problem => problem === form.problem) ? ({ 'aria-invalid': true, 'aria-describedby': `${shownIn}-problem` } as const) : {};
   const commands = {
     stolen: 'Roubo avisado',
     stop: 'Parada pedida'
@@ -162,9 +165,9 @@
       <h2>O celular é meu</h2>
       <form method="POST" action="?/owner" {@attach enhanced}>
         <label for="ownerPhone">Seu telefone, com +55 e DDD</label>
-        <input id="ownerPhone" name="phone" type="tel" autocomplete="off" required value={form?.form === 'owner' ? form.phone : ''} />
+        <input id="ownerPhone" name="phone" type="tel" autocomplete="off" required value={form?.form === 'owner' ? form.phone : ''} {...wrongFor('owner', 'number', 'password')} />
         <label for="password">Senha para avisar o roubo</label>
-        <input id="password" name="password" type="password" autocomplete="off" required />
+        <input id="password" name="password" type="password" autocomplete="off" required {...wrongFor('owner', 'password')} />
         {@render problem('owner')}
         <button disabled={isSending}>Entrar</button>
       </form>
@@ -177,7 +180,7 @@
           <input type="hidden" name="codeId" value={form.codeId} />
           <input type="hidden" name="phone" value={form.phone} />
           <label for="code">Código do SMS</label>
-          <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" required />
+          <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" required {...wrongFor('contact', 'code')} />
           {@render problem('contact')}
           <button disabled={isSending}>Entrar</button>
         </form>
@@ -185,7 +188,7 @@
       {:else}
         <form method="POST" action="?/code" {@attach enhanced}>
           <label for="contactPhone">Seu telefone, com +55 e DDD</label>
-          <input id="contactPhone" name="phone" type="tel" autocomplete="tel" required value={form?.form === 'contact' ? form.phone : ''} />
+          <input id="contactPhone" name="phone" type="tel" autocomplete="tel" required value={form?.form === 'contact' ? form.phone : ''} {...wrongFor('contact', 'number')} />
           {@render problem('contact')}
           <button disabled={isSending}>Receber o código por SMS</button>
         </form>
@@ -200,6 +203,7 @@
   section { margin: 1.5rem 0; padding: 0 1rem 1rem; border: 1px solid #767676; border-radius: 0.5rem; }
   label { display: block; margin-top: 1rem; }
   input { box-sizing: border-box; width: 100%; padding: 0.75rem; font: inherit; border: 1px solid #767676; border-radius: 0.25rem; }
+  input[aria-invalid='true'] { border-color: #b00020; }
   .problem { margin: 0.5rem 0 0; color: #b00020; }
   button { width: 100%; margin-top: 1rem; padding: 1rem; font: inherit; font-weight: 600; color: #fff; background: #1a1a1a; border: 0; border-radius: 0.5rem; cursor: pointer; }
   button:disabled { opacity: 0.6; }
