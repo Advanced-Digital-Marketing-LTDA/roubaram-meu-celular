@@ -22,6 +22,9 @@ beforeAll(() => {
   vi.stubEnv('SETUP_KEY', KEY);
   vi.stubEnv('ORIGIN', 'https://relay.example');
   vi.stubEnv('ADDRESS_HEADER', 'x-forwarded-for');
+  vi.stubEnv('TWILIO_ACCOUNT_SID', 'account');
+  vi.stubEnv('TWILIO_AUTH_TOKEN', 'token');
+  vi.stubEnv('TWILIO_FROM_NUMBER', '+15550000000');
 });
 beforeEach(() => { write = vi.spyOn(process.stderr, 'write').mockReturnValue(true); });
 afterEach(() => vi.restoreAllMocks());
@@ -54,7 +57,8 @@ it('refuses a wrong setup key, stores nothing and never sends the key back', asy
 it.each([
   ['ORIGIN', 'https://relay.example'],
   // Found here, not when someone signs in during a theft.
-  ['ADDRESS_HEADER', 'x-forwarded-for']
+  ['ADDRESS_HEADER', 'x-forwarded-for'],
+  ['TWILIO_AUTH_TOKEN', 'token']
 ])('stores nothing when %s is missing', async (name, value) => {
   vi.stubEnv(name, undefined);
   try {

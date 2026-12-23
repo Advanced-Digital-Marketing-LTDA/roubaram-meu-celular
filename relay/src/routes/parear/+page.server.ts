@@ -6,7 +6,7 @@ import { hashPassword, isPassword } from '#lib/server/passwords.js';
 import { parsePerson, saveOwner, type Person } from '#lib/server/people.js';
 import { qrPath } from '#lib/server/qr.js';
 import { logRefusal } from '#lib/server/refusals.js';
-import { isSetupKey, origin } from '#lib/server/settings.js';
+import { isSetupKey, origin, twilio } from '#lib/server/settings.js';
 import { savePassword } from '#lib/server/signin.js';
 
 const FIELDS = ['Name', 'Phone', 'Whatsapp', 'Email'] as const;
@@ -55,6 +55,7 @@ export const actions = {
     const address = origin();
     // A relay that cannot sign people in must fail here, not during a theft.
     const { now } = visitOf(event);
+    twilio();
     const db = database();
     const hash = await hashPassword(read.password);
     const code = inTransaction(db, () => {

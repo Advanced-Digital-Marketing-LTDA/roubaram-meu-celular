@@ -44,12 +44,15 @@ The signature covers `RMC1-PAIR`, the code and the public key, joined by line fe
 
 The page to sign in and give commands comes in a later change.
 
-- Limits count by phone number and by the network the visitor comes from, so a stranger elsewhere uses up their own tries, not the owner's. A network is one IPv4 address, or the first 64 bits of an IPv6 one. People behind the same address share its tries; switching between Wi-Fi and mobile data changes it. The log names the limit that was reached.
+- A code has 6 digits, works once within 10 minutes and allows 5 tries.
+- Limits count by phone number and by the network the visitor comes from, so a stranger elsewhere uses up their own tries, not the owner's or the contact's. A network is one IPv4 address, or the first 64 bits of an IPv6 one. People behind the same address share its tries; switching between Wi-Fi and mobile data changes it. The log names the limit that was reached.
 
   | | From one network, for one number | For one number in all | From one network in all |
   | --- | --- | --- | --- |
   | Wrong passwords in 15 minutes | 10 | 100 | 30 |
+  | Codes | 1 a minute, 5 an hour | 20 an hour | |
 
+- `/phones.json` gives whoever is signed in their phones, each with its last command and whether the phone has it.
 - A sign-in lasts 12 hours. A contact replaced on `/parear` is out at once.
 
 A paired phone asks for its commands with a signed request, one after the other:
@@ -112,7 +115,7 @@ Fields the relay does not know, also in the media query, are stored with the rep
 
 ## Database
 
-Owners, their passwords (hashed), trusted contacts, pairing codes (hashed), sessions (hashed), sign-in tries, phones, commands, request numbers, the timeline and its files are in SQLite, built into Node, in `relay.db` inside `DATA_DIR`. A request fails with a logged error if the folder is missing or the database comes from another version of the relay. Tries hold the phone number and the network they came from. Those older than 15 minutes are deleted when the next one comes.
+Owners, their passwords (hashed), trusted contacts, pairing and sign-in codes (hashed), sessions (hashed), sign-in tries, phones, commands, request numbers, the timeline and its files are in SQLite, built into Node, in `relay.db` inside `DATA_DIR`. A request fails with a logged error if the folder is missing or the database comes from another version of the relay. Tries and sign-in codes hold the phone number and the network they came from. Those past their limit's time are deleted when the next one comes.
 
 ## Error logging
 
@@ -135,7 +138,7 @@ Traffic that is not a valid HTTP request, or whose headers never finish arriving
 | `DATA_DIR` | Existing folder for the database. Coolify: `/data`, on persistent storage |
 | `ADDRESS_HEADER` | Header in which the proxy gives a visitor's address, for the limits on sign-in. Coolify: `x-forwarded-for`. SvelteKit reads the last address in it, so the proxy that visitors reach must be the only one in front. Without the variable or the header, `/parear` and every sign-in fail with a logged error |
 | `SETUP_KEY` | Key Andrew types on `/parear`, 32 characters or more |
-| `TWILIO_ACCOUNT_SID` | Twilio account SID for SMS and voice alerts |
+| `TWILIO_ACCOUNT_SID` | Twilio account SID for sign-in codes, and for SMS and voice alerts |
 | `TWILIO_AUTH_TOKEN` | Twilio auth token |
 | `TWILIO_FROM_NUMBER` | Twilio sending number in E.164 form |
 
@@ -143,11 +146,11 @@ Andrew enters the provider values in Coolify as runtime variables. `.env.example
 
 ## Docker and Coolify
 
-Coolify builds only this folder. In the Coolify application, set Base Directory `/relay`, the Dockerfile build pack, Dockerfile location `/Dockerfile`, port `3000`, and runtime `HOST=0.0.0.0`, `PORT=3000`, `ORIGIN`, `ADDRESS_HEADER=x-forwarded-for`, `DATA_DIR=/data` and `SETUP_KEY`. `/parear` fails without them. Add persistent storage mounted at `/data`; without it, every deploy starts with an empty database. Turn on source commit availability in Advanced → Build.
+Coolify builds only this folder. In the Coolify application, set Base Directory `/relay`, the Dockerfile build pack, Dockerfile location `/Dockerfile`, port `3000`, and runtime `HOST=0.0.0.0`, `PORT=3000`, `ORIGIN`, `ADDRESS_HEADER=x-forwarded-for`, `DATA_DIR=/data`, `SETUP_KEY` and the three `TWILIO_` variables. `/parear` fails without them. Add persistent storage mounted at `/data`; without it, every deploy starts with an empty database. Turn on source commit availability in Advanced → Build.
 
 ```sh
 docker build --build-arg SOURCE_COMMIT=local -t rmc-relay .
-docker run --rm -p 127.0.0.1:3000:3000 -e ORIGIN=http://localhost:3000 -e ADDRESS_HEADER=x-forwarded-for -e DATA_DIR=/data -e SETUP_KEY -v rmc-data:/data rmc-relay
+docker run --rm -p 127.0.0.1:3000:3000 -e ORIGIN=http://localhost:3000 -e ADDRESS_HEADER=x-forwarded-for -e DATA_DIR=/data -e SETUP_KEY -e TWILIO_ACCOUNT_SID -e TWILIO_AUTH_TOKEN -e TWILIO_FROM_NUMBER -v rmc-data:/data rmc-relay
 ```
 
 Check the home page, a missing route returning 404, `/healthz` returning `ok`, and `/build.json` matching the deployed revision. The page blocks indexing.
