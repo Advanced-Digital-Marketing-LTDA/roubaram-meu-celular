@@ -19,7 +19,8 @@ const MAX_EMAIL_LENGTH = 254;
 
 const trimmed = (value: unknown) => (typeof value === 'string' ? value.trim() : null);
 
-function phoneNumber(value: unknown): string | null {
+/** A phone number as typed, in E.164 form, or null if it is not one. */
+export function phoneNumber(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const number = value.replace(/[\s().-]/g, '');
   return PHONE.test(number) ? number : null;
