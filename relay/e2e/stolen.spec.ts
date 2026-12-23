@@ -134,7 +134,7 @@ test.describe('ended session', () => {
 });
 
 test.describe('lost network', () => {
-  test.use({ losesNetwork: true });
+  test.use({ lostRequests: ['/?/stolen', '/phones.json'] });
 
   test('a press without an answer says so and keeps the buttons, and a lost refresh does not stop the page', async ({ page, request }) => {
     const phone = await pairedPhone(page, request);

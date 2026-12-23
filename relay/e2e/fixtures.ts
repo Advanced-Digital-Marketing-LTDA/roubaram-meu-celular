@@ -6,8 +6,8 @@ type AllowedResponse = { path: string; status: number };
 type Options = {
   /** Error responses a test expects, each for one path, such as a 404 on a missing page; any other status of 400 or more fails it. */
   allowedResponses: AllowedResponse[];
-  /** Set by a test that cuts the network itself: lost requests, and what the page logs about them, are then expected. */
-  losesNetwork: boolean;
+  /** Paths whose requests a test cuts itself; any other lost request fails it. */
+  lostRequests: string[];
 };
 
 /** The header by which the proxy in front of the relay tells it a visitor's address. */
@@ -16,18 +16,25 @@ export const fromNewAddress = () => ({ 'x-forwarded-for': `10.${randomInt(256)}.
 const isAllowed = (allowed: AllowedResponse[], url: string, status: number) =>
   allowed.some(response => response.status === status && new URL(url).pathname === response.path);
 
+const pathOf = (url: string) => url.slice(new URL(url).origin.length);
+const LOST = ['net::ERR_FAILED', 'net::ERR_INTERNET_DISCONNECTED'];
+
 /** Fails any test whose page throws, logs a console error, loses a request or gets an unexpected error response. */
 export const test = base.extend<Options & { browserProblems: string[] }>({
   // Each test is another visitor, so the tests do not use up each other's tries.
   extraHTTPHeaders: ({}, use) => use(fromNewAddress()),
   allowedResponses: [[], { option: true }],
-  losesNetwork: [false, { option: true }],
+  lostRequests: [[], { option: true }],
   browserProblems: [
-    async ({ page, allowedResponses, losesNetwork, javaScriptEnabled }, use) => {
+    async ({ page, allowedResponses, lostRequests, javaScriptEnabled }, use) => {
       const problems: string[] = [];
       page.on('pageerror', error => problems.push(`page error: ${error.stack ?? error.message}`));
       page.on('console', message => {
-        if (message.type() !== 'error' || losesNetwork) return;
+        if (message.type() !== 'error') return;
+        // The browser names the request that was lost, and the page logs the error its fetch gave.
+        const isLostLoad = LOST.some(reason => message.text() === `Failed to load resource: ${reason}`) && lostRequests.includes(pathOf(message.location().url));
+        const isLostFetch = lostRequests.length > 0 && message.text().startsWith('TypeError: Failed to fetch');
+        if (isLostLoad || isLostFetch) return;
         const status = /status of (\d{3})/.exec(message.text())?.[1];
         if (status && isAllowed(allowedResponses, message.location().url, Number(status))) return;
         problems.push(`console error: ${message.text()} at ${message.location().url}`);
@@ -40,8 +47,9 @@ export const test = base.extend<Options & { browserProblems: string[] }>({
         const reason = String(request.failure()?.errorText);
         if (startedByBrowser && `${request.method()} ${reason}` === 'GET net::ERR_ABORTED') return;
         // A browser with JavaScript off blocks each script the page names.
-        const isExpected = losesNetwork || (reason === 'csp' && !javaScriptEnabled);
-        if (!isExpected) problems.push(`request failed: ${request.method()} ${request.url()} ${reason}`);
+        if (!javaScriptEnabled && `${request.resourceType()} ${reason}` === 'script csp') return;
+        if (LOST.includes(reason) && lostRequests.includes(pathOf(request.url()))) return;
+        problems.push(`request failed: ${request.method()} ${request.url()} ${reason}`);
       });
       page.on('response', response => {
         if (response.status() >= 400 && !isAllowed(allowedResponses, response.url(), response.status())) {
