@@ -58,7 +58,7 @@
           {#if who === 'owner'}
             <label for="ownerPassword">Senha para avisar o roubo</label>
             <input id="ownerPassword" name="ownerPassword" type="password" autocomplete="off" required minlength="8" maxlength="100" aria-invalid={wrongPassword} aria-describedby="ownerPassword-hint" />
-            <p class={wrongPassword ? 'hint' : 'note'} id="ownerPassword-hint">Use de 8 a 100 letras, números ou sinais. Com ela, o dono avisa o roubo de qualquer celular.</p>
+            <p class={wrongPassword ? 'hint' : 'note'} id="ownerPassword-hint" role={wrongPassword ? 'alert' : undefined}>Use de 8 a 100 letras, números ou sinais. Com ela, o dono avisa o roubo de qualquer celular.</p>
           {/if}
         </fieldset>
       {/each}

@@ -1,3 +1,4 @@
+import * as fc from 'fast-check';
 import { expect, it } from 'vitest';
 import { hashPassword, isPassword, matchesPassword } from './passwords';
 
@@ -20,4 +21,13 @@ it('still matches a hash that was stored before', async () => {
 
 it('matches an accented password in both forms a keyboard can send', async () => {
   expect(await matchesPassword('coração'.normalize('NFD'), await hashPassword('coração'.normalize('NFC')))).toBe(true);
+});
+
+it('takes a password or not whichever form the keyboard sends', () => {
+  const typed = fc.string({ unit: fc.constantFrom('a', 'ç', 'ã', 'é'), minLength: 1, maxLength: 110 });
+  fc.assert(fc.property(typed, password => {
+    const taken = password.length >= 8 && password.length <= 100;
+    expect(isPassword(password.normalize('NFC'))).toBe(taken);
+    expect(isPassword(password.normalize('NFD'))).toBe(taken);
+  }));
 });

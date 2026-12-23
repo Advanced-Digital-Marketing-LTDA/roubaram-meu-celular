@@ -45,7 +45,7 @@ The signature covers `RMC1-PAIR`, the code and the public key, joined by line fe
 The page to sign in and give commands comes in a later change.
 
 - A code has 6 digits, works once within 10 minutes and allows 5 tries.
-- Limits count by phone number and by the network the visitor comes from, so a stranger on one other network uses up their own tries, not the owner's or the contact's. A network is one IPv4 address, or the first 64 bits of an IPv6 one. People behind the same address share its tries; switching between Wi-Fi and mobile data changes it. Someone with 10 networks can use up the 100 for a number, and then nobody can sign in with it for 15 minutes; 4 networks can use up its codes for an hour. The log names the limit that was reached.
+- Limits count by phone number and by the network the visitor comes from, so a stranger on one other network uses up their own tries, not the owner's or the contact's. A network is one IPv4 address, or the first 64 bits of an IPv6 one. People behind the same address share its tries; switching between Wi-Fi and mobile data changes it. Someone with 10 networks can use up the 100 for a number, and then nobody can sign in with it for 15 minutes; 4 networks can use up its codes for an hour.
 
   | | From one network, for one number | For one number in all | From one network in all |
   | --- | --- | --- | --- |

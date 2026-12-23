@@ -61,4 +61,13 @@ test.describe('wrong field', () => {
     expect((await submitForm(page)).status).toBe(200);
     await expect(page.locator('main svg')).toBeVisible();
   });
+
+  test('a password that is too short is announced', async ({ page }) => {
+    // Seven letters, sent as nine characters, so the browser's own length check lets them through.
+    await fillForm(page, { ownerPassword: 'coração'.normalize('NFD') });
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    expect((await submitForm(page)).status).toBe(400);
+    await expect(page.locator('input[aria-invalid="true"]')).toHaveAttribute('name', 'ownerPassword');
+    await expect(page.getByRole('alert')).toHaveAttribute('id', 'ownerPassword-hint');
+  });
 });

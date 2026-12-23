@@ -46,13 +46,15 @@ it('refuses a request without the last command id, and leaves its number free', 
   expect((await ask('3', '?after=0')).status).toBe(200);
 });
 
-it('ends the wait by itself before the server would cut it off', async () => {
+it('holds a request long enough that a phone asks seldom, and ends the wait before the server would cut it off', async () => {
   const hold = new AbortController();
   const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(hold.signal);
   try {
     const held = ask('4', '?after=1');
     await vi.waitFor(() => expect(timeout).toHaveBeenCalledOnce());
-    expect(timeout.mock.calls[0][0]).toBeLessThan(30_000);
+    const [[holdMs]] = timeout.mock.calls;
+    expect(holdMs).toBeGreaterThanOrEqual(20_000);
+    expect(holdMs).toBeLessThan(30_000);
     hold.abort();
     expect((await held).status).toBe(204);
   } finally {
