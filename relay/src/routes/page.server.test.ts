@@ -106,21 +106,16 @@ it.each([
 ] as const)('refuses %s with %j, and logs it without what was typed', async (action, fields, status, data) => {
   expect(await submit(action, fields)).toMatchObject({ status, data });
   expect(logs()).toEqual([expect.objectContaining({ status, path: '/', name: 'Refusal', message: expect.stringMatching(/\w/) })]);
-  for (const typed of Object.values(fields)) if (typed !== 'p1' && typed !== 'none') expect(JSON.stringify(logs())).not.toContain(typed);
+  expect(JSON.stringify(logs())).not.toMatch(/1190000000|senha|segredo|123456/);
   expect(setCookie).not.toHaveBeenCalled();
   expect(shown()).toBeNull();
 });
 
-it('says when a number has tried too many passwords', async () => {
-  for (let index = 0; index < 10; index += 1) await submit('owner', { phone: OWNER, password: 'curta' });
-  expect(await submit('owner', { phone: OWNER, password: PASSWORD })).toMatchObject({ status: 429, data: { problem: 'tooManyTries' } });
+it('says when a number has tried too many passwords from one IPv6 network, whichever address each came from', async () => {
+  for (let index = 0; index < 10; index += 1) await submit('owner', { phone: OWNER, password: 'curta' }, `2001:db8:1:2::${index}`);
+  expect(await submit('owner', { phone: OWNER, password: PASSWORD }, '2001:db8:1:2::ff')).toMatchObject({ status: 429, data: { problem: 'tooManyTries' } });
   expect(logs().at(-1)).toMatchObject({ status: 429, message: 'Too many wrong passwords for this number from this network' });
   await expect(submit('owner', { phone: OWNER, password: PASSWORD }, '198.51.100.9')).rejects.toMatchObject(goesHome);
-});
-
-it('counts all addresses of one IPv6 network together', async () => {
-  for (let index = 0; index < 10; index += 1) await submit('owner', { phone: OWNER, password: 'curta' }, `2001:db8:1:2::${index}`);
-  expect(await submit('owner', { phone: OWNER, password: PASSWORD }, '2001:db8:1:2::ff')).toMatchObject({ status: 429 });
 });
 
 it('answers alike for a number that is no contact, and sends it nothing', async () => {

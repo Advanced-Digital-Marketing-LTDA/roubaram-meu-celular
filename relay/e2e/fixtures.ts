@@ -8,6 +8,8 @@ type Options = {
   allowedResponses: AllowedResponse[];
   /** Paths whose requests a test cuts itself; any other lost request fails it. */
   lostRequests: string[];
+  /** What the page itself logs about those requests; any other console error fails the test. */
+  expectedLog: RegExp;
 };
 
 /** The header by which the proxy in front of the relay tells it a visitor's address. */
@@ -17,14 +19,9 @@ const isAllowed = (allowed: AllowedResponse[], url: string, status: number) =>
   allowed.some(response => response.status === status && new URL(url).pathname === response.path);
 
 const pathOf = (url: string) => url.slice(new URL(url).origin.length);
-const LOST = ['net::ERR_FAILED', 'net::ERR_INTERNET_DISCONNECTED', 'net::ERR_ABORTED'];
-
-/** The browser names the request that was lost, and the page logs the error its fetch gave. */
-const isAboutLostRequest = (lostRequests: string[], text: string, url: string) => {
-  if (lostRequests.length === 0) return false;
-  if (/^(TypeError: Failed to fetch|The relay did not confirm)/.test(text)) return true;
-  return LOST.some(reason => text === `Failed to load resource: ${reason}`) && lostRequests.includes(pathOf(url));
-};
+/** Whether a test cut this request itself. The browser gives the same reason for the request and in its console message about it. */
+const isCut = (lostRequests: string[], url: string, reason: string) =>
+  lostRequests.includes(pathOf(url)) && /net::ERR_(FAILED|INTERNET_DISCONNECTED|ABORTED)$/.test(reason);
 
 /** Fails any test whose page throws, logs a console error, loses a request or gets an unexpected error response. */
 export const test = base.extend<Options & { browserProblems: string[] }>({
@@ -32,13 +29,14 @@ export const test = base.extend<Options & { browserProblems: string[] }>({
   extraHTTPHeaders: ({ extraHTTPHeaders }, use) => use({ ...extraHTTPHeaders, ...fromNewAddress() }),
   allowedResponses: [[], { option: true }],
   lostRequests: [[], { option: true }],
+  expectedLog: [/(?!)/, { option: true }],
   browserProblems: [
-    async ({ page, allowedResponses, lostRequests, javaScriptEnabled }, use) => {
+    async ({ page, allowedResponses, lostRequests, expectedLog, javaScriptEnabled }, use) => {
       const problems: string[] = [];
       page.on('pageerror', error => problems.push(`page error: ${error.stack ?? error.message}`));
       page.on('console', message => {
         if (message.type() !== 'error') return;
-        if (isAboutLostRequest(lostRequests, message.text(), message.location().url)) return;
+        if (expectedLog.test(message.text()) || isCut(lostRequests, message.location().url, message.text())) return;
         const status = /status of (\d{3})/.exec(message.text())?.[1];
         if (status && isAllowed(allowedResponses, message.location().url, Number(status))) return;
         problems.push(`console error: ${message.text()} at ${message.location().url}`);
@@ -52,7 +50,7 @@ export const test = base.extend<Options & { browserProblems: string[] }>({
         if (startedByBrowser && `${request.method()} ${reason}` === 'GET net::ERR_ABORTED') return;
         // A browser with JavaScript off blocks each script the page names.
         if (!javaScriptEnabled && `${request.resourceType()} ${reason}` === 'script csp') return;
-        if (LOST.includes(reason) && lostRequests.includes(pathOf(request.url()))) return;
+        if (isCut(lostRequests, request.url(), reason)) return;
         problems.push(`request failed: ${request.method()} ${request.url()} ${reason}`);
       });
       page.on('response', response => {

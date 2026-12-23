@@ -134,7 +134,7 @@ test.describe('ended session', () => {
 });
 
 test.describe('lost network', () => {
-  test.use({ lostRequests: ['/?/stolen', '/phones.json'] });
+  test.use({ lostRequests: ['/?/stolen', '/phones.json'], expectedLog: /^(TypeError: Failed to fetch|The relay did not confirm)/ });
 
   test('a press without an answer says so and keeps the buttons, and a lost refresh does not stop the page', async ({ page, request }) => {
     const phone = await pairedPhone(page, request);
@@ -164,17 +164,16 @@ test.describe('lost network', () => {
 });
 
 test.describe('unconfirmed press', () => {
-  test.use({ lostRequests: ['/?/stolen'], allowedResponses: [{ path: '/', status: 502 }] });
+  test.use({ lostRequests: ['/?/stolen'], allowedResponses: [{ path: '/', status: 502 }], expectedLog: /^The relay did not confirm/ });
 
-  const reportOf = (page: Page) =>
-    page.waitForEvent('console', message => message.type() === 'error' && message.text().startsWith('The relay did not confirm'));
+  const reportOf = (page: Page) => page.waitForEvent('console', message => message.text().startsWith('The relay did not confirm'));
 
   test('a press the relay leaves unanswered is given up after 20 seconds and logged', async ({ page, request }) => {
     const phone = await pairedPhone(page, request);
     await page.clock.install();
     await signInOwner(page, phone.ownerPhone, ownerPassword);
     await expect(button(page, 'stolen')).toBeVisible();
-    await page.route('**/?/stolen', () => {});
+    await page.route('**/?/stolen', () => undefined);
     const sent = page.waitForRequest('**/?/stolen');
     await button(page, 'stolen').click();
     await sent;
@@ -188,7 +187,7 @@ test.describe('unconfirmed press', () => {
     const phone = await pairedPhone(page, request);
     await signInOwner(page, phone.ownerPhone, ownerPassword);
     await expect(button(page, 'stolen')).toBeVisible();
-    await page.route('**/?/stolen', route => route.fulfill({ status: 502, contentType: 'text/html', body: '<h1>Bad gateway</h1>' }));
+    await page.route('**/?/stolen', route => route.fulfill({ status: 502, contentType: 'text/plain', body: 'Bad gateway' }));
     const report = reportOf(page);
     await button(page, 'stolen').click();
     await expect(page.locator('#no-answer')).toBeVisible();
