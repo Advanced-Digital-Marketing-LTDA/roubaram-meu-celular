@@ -12,7 +12,7 @@
     tooSoon: 'Este número acabou de pedir um código. Espere 1 minuto para pedir outro.',
     tooManyCodes: 'Foram pedidos códigos demais. Espere 1 hora para pedir outro.',
     notSent: 'O SMS não foi enviado. Peça o código de novo.',
-    unconfirmed: 'O serviço de SMS não respondeu. Se o código não chegar em 1 minuto, peça outro.',
+    unconfirmed: 'O serviço de SMS não confirmou o envio. Se o código não chegar em 1 minuto, peça outro.',
     code: 'O código está errado ou venceu. Depois de 5 erros, peça outro código.',
     signedOut: 'O pedido não foi enviado. Entre de novo e aperte o botão outra vez.'
   };
@@ -54,7 +54,7 @@
       isOffline = false;
     } catch (error) {
       console.error(error);
-      isOffline = current >= shown;
+      if (current >= shown) isOffline = true;
     } finally {
       clearTimeout(timer);
     }
