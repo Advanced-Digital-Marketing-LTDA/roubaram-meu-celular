@@ -6,13 +6,52 @@ plugins {
     alias(libs.plugins.serialization)
 }
 
+// Release builds are signed with the private key. Debug builds use the debug key Android's tools make.
+val keystoreFile = providers.environmentVariable("RMC_KEYSTORE_FILE").filter { it.isNotBlank() }
+val keystorePassword = providers.environmentVariable("RMC_KEYSTORE_PASSWORD").filter { it.isNotBlank() }
+
+// Gradle's configuration cache would keep the password on the disk.
+if (keystorePassword.isPresent && gradle.startParameter.isConfigurationCacheRequested) {
+    throw GradleException("Add --no-configuration-cache: with RMC_KEYSTORE_PASSWORD set, the cache would keep the password.")
+}
+
+val checkReleaseKey by tasks.registering {
+    group = "verification"
+    description = "Stops when the private signing key for release builds is missing."
+    val file = keystoreFile
+    val password = keystorePassword
+    doLast {
+        val missing = mapOf("RMC_KEYSTORE_FILE" to file, "RMC_KEYSTORE_PASSWORD" to password).filterValues { !it.isPresent }.keys
+        if (missing.isNotEmpty()) throw GradleException("Not set: ${missing.joinToString()}. A release build needs the private signing key: see android/README.md.")
+        if (!File(file.get()).isAbsolute) throw GradleException("RMC_KEYSTORE_FILE is not a full path: ${file.get()}")
+        if (!File(file.get()).isFile) throw GradleException("RMC_KEYSTORE_FILE is not a file: ${file.get()}")
+    }
+}
+
+tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(checkReleaseKey) }
+
+// Without the key, "assemble" builds the debug apps alone and says so, and asking for a release says what is missing.
+if (!keystoreFile.isPresent && !keystorePassword.isPresent) {
+    androidComponents.beforeVariants(androidComponents.selector().withBuildType("release")) { it.enable = false }
+    tasks.named("assemble") {
+        doLast { logger.warn("No release app was built. Not set: RMC_KEYSTORE_FILE, RMC_KEYSTORE_PASSWORD.") }
+    }
+    listOf("assembleRelease", "bundleRelease").forEach {
+        tasks.register(it) {
+            group = "build"
+            description = "Needs the private signing key: see android/README.md."
+            dependsOn(checkReleaseKey)
+        }
+    }
+}
+
 android {
     signingConfigs {
-        create("defaultSignature") {
-            storeFile = file(project.findProperty("StoreFile") ?: "testkey.jks")
-            storePassword = (project.findProperty("StorePassword") as String?) ?: "testkey"
-            keyPassword = (project.findProperty("KeyPassword") as String?) ?: "testkey"
-            keyAlias = (project.findProperty("KeyAlias") as String?) ?: "testkey"
+        create("release") {
+            storeFile = keystoreFile.orNull?.let(::File)
+            storePassword = keystorePassword.orNull
+            keyPassword = keystorePassword.orNull
+            keyAlias = "rmc"
         }
     }
     namespace = "br.com.roubarammeucelular"
@@ -38,10 +77,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("defaultSignature")
-        }
-        debug {
-            signingConfig = signingConfigs.getByName("defaultSignature")
+            signingConfig = signingConfigs.getByName("release")
         }
         create("fastDebug") {
             initWith(getByName("debug"))

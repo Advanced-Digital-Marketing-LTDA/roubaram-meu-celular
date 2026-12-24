@@ -12,3 +12,8 @@ app/release
 app/debug
 .androidide
 .jqwik-database
+.env
+*.jks
+*.keystore
+*.p12
+*.pfx

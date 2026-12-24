@@ -19,7 +19,45 @@ Dependencies are locked in the `gradle.lockfile` files and checked against the S
 GRADLE_USER_HOME=$(mktemp -d) ./gradlew --no-configuration-cache --write-verification-metadata sha256 buildEnvironment :app:dependencies :core:dependencies :core:test :core:pitest :app:assembleDebug
 ```
 
-Builds are signed with OwnDroid's `app/testkey.jks` unless `StoreFile`, `StorePassword`, `KeyPassword` and `KeyAlias` are passed as Gradle properties.
+Debug builds are signed with the debug key Android's tools make on each computer. They are for development only: phones in use get release builds.
+
+## Release builds
+
+A release build is signed with the project's private key and stops without it. `./gradlew assemble` without the key builds the debug apps alone and says so. With the password set, every build needs `--no-configuration-cache`, so Gradle does not keep the password on the disk. Android only accepts an update signed with the same key as the installed app, so the key is made once and never changes. It stays off GitHub.
+
+Make the key once, with JDK 21. `keytool` asks for a new password:
+
+```sh
+keytool -genkeypair -keystore "$HOME/rmc-release.p12" -storetype PKCS12 -alias rmc -keyalg RSA -keysize 4096 -validity 18250 -dname "CN=Roubaram Meu Celular"
+```
+
+Print its SHA-256 fingerprint:
+
+```sh
+keytool -list -v -keystore "$HOME/rmc-release.p12" -alias rmc | grep SHA256:
+```
+
+Keep the file, its password and its fingerprint in a password manager, and one more copy offline. Without the file and password, installed phones cannot be updated: the app has to be removed and installed again.
+
+To build a release, run this first, type the password and press Enter:
+
+```sh
+read -rs RMC_KEYSTORE_PASSWORD
+```
+
+Then, from this folder, with `ANDROID_HOME` set to the SDK's folder:
+
+```sh
+export RMC_KEYSTORE_PASSWORD RMC_KEYSTORE_FILE="$HOME/rmc-release.p12"
+rm -rf app/build/outputs/apk/release
+./gradlew --no-daemon --no-configuration-cache :app:assembleRelease
+unset RMC_KEYSTORE_PASSWORD
+"$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk | grep "SHA-256 digest"
+```
+
+The app is in `app/build/outputs/apk/release/app-release.apk`. Install it only if the last line shows the fingerprint saved when the key was made. `apksigner` writes it in lowercase, without colons.
+
+`scripts/check-release-signing.sh` checks all this with a throwaway key: a release build stops without the key, and with it the app is signed with that key and no other. It also checks that debug builds use the debug key, and deletes the release app it built. It does not start while a release app is in the build folder, so it never deletes yours. CI runs it.
 
 ## Tests
 

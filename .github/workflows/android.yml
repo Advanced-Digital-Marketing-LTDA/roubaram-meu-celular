@@ -27,3 +27,5 @@ jobs:
       - run: ./gradlew --no-daemon :core:test
       - run: ./gradlew --no-daemon :core:pitest
       - run: ./gradlew --no-daemon :app:assembleDebug
+      - name: Release builds need a private key and are signed with it alone
+        run: scripts/check-release-signing.sh
