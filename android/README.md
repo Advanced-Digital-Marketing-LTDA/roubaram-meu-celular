@@ -23,7 +23,7 @@ Debug builds are signed with the debug key Android's tools make on each computer
 
 ## Release builds
 
-A release build is signed with the project's private key and stops without it. Android only accepts an update signed with the same key as the installed app, so the key is made once and never changes. It stays off GitHub.
+A release build is signed with the project's private key and stops without it. `./gradlew assemble` without the key builds the debug apps alone. Android only accepts an update signed with the same key as the installed app, so the key is made once and never changes. It stays off GitHub.
 
 Make the key once, with JDK 21. `keytool` asks for a new password:
 
@@ -57,7 +57,7 @@ unset RMC_KEYSTORE_PASSWORD
 
 The app is in `app/build/outputs/apk/release/app-release.apk`. Install it only if the last line shows the fingerprint saved when the key was made. `apksigner` writes it in lowercase, without colons.
 
-`scripts/check-release-signing.sh` checks all this with a throwaway key: a release build stops without the key, and with it the app is signed with that key and no other. It also checks that debug builds use the debug key, and deletes the release app it built. CI runs it.
+`scripts/check-release-signing.sh` checks all this with a throwaway key: a release build stops without the key, and with it the app is signed with that key and no other. It also checks that debug builds use the debug key, and deletes the release app it built. It does not start while a release app is in the build folder, so it never deletes yours. CI runs it.
 
 ## Tests
 

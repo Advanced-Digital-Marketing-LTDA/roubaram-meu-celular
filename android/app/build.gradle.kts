@@ -23,6 +23,12 @@ val checkReleaseKey by tasks.registering {
 
 tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(checkReleaseKey) }
 
+// Without the key, "assemble" builds the debug apps alone, and asking for a release says what is missing.
+if (!keystoreFile.isPresent && !keystorePassword.isPresent) {
+    androidComponents.beforeVariants(androidComponents.selector().withBuildType("release")) { it.enable = false }
+    listOf("assembleRelease", "bundleRelease").forEach { tasks.register(it) { dependsOn(checkReleaseKey) } }
+}
+
 android {
     signingConfigs {
         create("release") {
