@@ -24,11 +24,11 @@ password=$(openssl rand -hex 16)
 PASSWORD=$password keytool -genkeypair -keystore "$key" -storetype PKCS12 -storepass:env PASSWORD \
   -alias rmc -keyalg RSA -keysize 2048 -validity 1 -dname 'CN=Throwaway'
 
-# refuses <expected text> [variable=value ...]
+# refuses <expected text> [variable=value ...], and [cache=--configuration-cache] to leave the cache on
 refuses() {
   local expected=$1
   shift
-  if env "$@" ./gradlew :app:assembleRelease > "$folder/log" 2>&1; then
+  if env "$@" sh -c './gradlew "${cache:---no-configuration-cache}" :app:assembleRelease' > "$folder/log" 2>&1; then
     echo "A release build passed, but should have stopped with: $expected" >&2
     exit 1
   fi
@@ -41,7 +41,11 @@ refuses() {
 }
 
 # CodeQL builds everything this way, and has no key.
-./gradlew assemble
+./gradlew assemble > "$folder/log" 2>&1 || { cat "$folder/log" >&2; exit 1; }
+if ! grep -qF 'No release app was built. Not set: RMC_KEYSTORE_FILE, RMC_KEYSTORE_PASSWORD.' "$folder/log"; then
+  echo 'Building everything without the key did not say that the release app was left out.' >&2
+  exit 1
+fi
 if [[ -e $release ]]; then
   echo 'Building everything without the key made a release app.' >&2
   exit 1
@@ -55,6 +59,8 @@ refuses 'RMC_KEYSTORE_FILE is not a full path: throwaway.p12' \
   RMC_KEYSTORE_FILE=throwaway.p12 RMC_KEYSTORE_PASSWORD="$password"
 refuses "RMC_KEYSTORE_FILE is not a file: $folder/missing.p12" \
   RMC_KEYSTORE_FILE="$folder/missing.p12" RMC_KEYSTORE_PASSWORD="$password"
+refuses 'Add --no-configuration-cache' cache=--configuration-cache \
+  RMC_KEYSTORE_FILE="$key" RMC_KEYSTORE_PASSWORD="$password"
 
 # signed_only_by <app> <key file> <password> <alias>
 signed_only_by() {

@@ -10,6 +10,11 @@ plugins {
 val keystoreFile = providers.environmentVariable("RMC_KEYSTORE_FILE").filter { it.isNotBlank() }
 val keystorePassword = providers.environmentVariable("RMC_KEYSTORE_PASSWORD").filter { it.isNotBlank() }
 
+// Gradle's configuration cache would keep the password on the disk.
+if (keystorePassword.isPresent && gradle.startParameter.isConfigurationCacheRequested) {
+    throw GradleException("Add --no-configuration-cache: with RMC_KEYSTORE_PASSWORD set, the cache would keep the password.")
+}
+
 val checkReleaseKey by tasks.registering {
     group = "verification"
     description = "Stops when the private signing key for release builds is missing."
@@ -25,9 +30,12 @@ val checkReleaseKey by tasks.registering {
 
 tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(checkReleaseKey) }
 
-// Without the key, "assemble" builds the debug apps alone, and asking for a release says what is missing.
+// Without the key, "assemble" builds the debug apps alone and says so, and asking for a release says what is missing.
 if (!keystoreFile.isPresent && !keystorePassword.isPresent) {
     androidComponents.beforeVariants(androidComponents.selector().withBuildType("release")) { it.enable = false }
+    tasks.named("assemble") {
+        doLast { logger.warn("No release app was built. Not set: RMC_KEYSTORE_FILE, RMC_KEYSTORE_PASSWORD.") }
+    }
     listOf("assembleRelease", "bundleRelease").forEach {
         tasks.register(it) {
             group = "build"

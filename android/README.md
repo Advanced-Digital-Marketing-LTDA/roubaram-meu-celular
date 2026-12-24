@@ -23,7 +23,7 @@ Debug builds are signed with the debug key Android's tools make on each computer
 
 ## Release builds
 
-A release build is signed with the project's private key and stops without it. `./gradlew assemble` without the key builds the debug apps alone. Android only accepts an update signed with the same key as the installed app, so the key is made once and never changes. It stays off GitHub.
+A release build is signed with the project's private key and stops without it. `./gradlew assemble` without the key builds the debug apps alone and says so. With the password set, every build needs `--no-configuration-cache`, so Gradle does not keep the password on the disk. Android only accepts an update signed with the same key as the installed app, so the key is made once and never changes. It stays off GitHub.
 
 Make the key once, with JDK 21. `keytool` asks for a new password:
 
