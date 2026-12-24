@@ -41,15 +41,15 @@ refuses "RMC_KEYSTORE_FILE is not a file: $folder/missing.p12" \
 
 # signed_only_by <app> <key file> <password> <alias>
 signed_only_by() {
-  local expected signers
-  expected=$(PASSWORD=$3 keytool -exportcert -keystore "$2" -storepass:env PASSWORD -alias "$4" | shasum -a 256 | cut -d' ' -f1)
-  "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$1" > "$folder/certificates"
+  local app=$1 keystore=$2 store_password=$3 alias=$4 expected signers
+  expected=$(PASSWORD=$store_password keytool -exportcert -keystore "$keystore" -storepass:env PASSWORD -alias "$alias" | shasum -a 256 | cut -d' ' -f1)
+  "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$app" > "$folder/certificates"
   signers=$(sed -n 's/.*certificate SHA-256 digest: //p' "$folder/certificates" | sort -u)
-  if [ "$signers" != "$expected" ]; then
-    echo "$1 is signed with: $signers. Expected only: $expected" >&2
+  if [[ "$signers" != "$expected" ]]; then
+    echo "$app is signed with: $signers. Expected only: $expected" >&2
     exit 1
   fi
-  echo "$1 is signed with the expected key and no other."
+  echo "$app is signed with the expected key and no other."
 }
 
 RMC_KEYSTORE_FILE=$key RMC_KEYSTORE_PASSWORD=$password \
