@@ -11,6 +11,8 @@ val keystoreFile = providers.environmentVariable("RMC_KEYSTORE_FILE").filter { i
 val keystorePassword = providers.environmentVariable("RMC_KEYSTORE_PASSWORD").filter { it.isNotBlank() }
 
 val checkReleaseKey by tasks.registering {
+    group = "verification"
+    description = "Stops when the private signing key for release builds is missing."
     val file = keystoreFile
     val password = keystorePassword
     doLast {
@@ -26,7 +28,13 @@ tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(checkR
 // Without the key, "assemble" builds the debug apps alone, and asking for a release says what is missing.
 if (!keystoreFile.isPresent && !keystorePassword.isPresent) {
     androidComponents.beforeVariants(androidComponents.selector().withBuildType("release")) { it.enable = false }
-    listOf("assembleRelease", "bundleRelease").forEach { tasks.register(it) { dependsOn(checkReleaseKey) } }
+    listOf("assembleRelease", "bundleRelease").forEach {
+        tasks.register(it) {
+            group = "build"
+            description = "Needs the private signing key: see android/README.md."
+            dependsOn(checkReleaseKey)
+        }
+    }
 }
 
 android {
