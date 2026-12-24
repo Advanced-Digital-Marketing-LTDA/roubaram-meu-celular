@@ -31,25 +31,33 @@ Make the key once, with JDK 21. `keytool` asks for a new password:
 keytool -genkeypair -keystore "$HOME/rmc-release.p12" -storetype PKCS12 -alias rmc -keyalg RSA -keysize 4096 -validity 18250 -dname "CN=Roubaram Meu Celular"
 ```
 
-Keep the file and its password in a password manager, and one more copy offline. Without them, installed phones cannot be updated: the app has to be removed and installed again.
-
-Build from this folder. [`.env.example`](.env.example) lists the two variables:
-
-```sh
-export RMC_KEYSTORE_FILE="$HOME/rmc-release.p12"
-read -rs RMC_KEYSTORE_PASSWORD && export RMC_KEYSTORE_PASSWORD   # type the password, then Enter
-./gradlew --no-configuration-cache :app:assembleRelease
-unset RMC_KEYSTORE_PASSWORD
-```
-
-The app is in `app/build/outputs/apk/release/app-release.apk`. Before installing it, compare the SHA-256 fingerprints these two commands print. `apksigner` writes the same digits in lowercase, without colons:
+Print its SHA-256 fingerprint:
 
 ```sh
 keytool -list -v -keystore "$HOME/rmc-release.p12" -alias rmc | grep SHA256:
+```
+
+Keep the file, its password and its fingerprint in a password manager, and one more copy offline. Without the file and password, installed phones cannot be updated: the app has to be removed and installed again.
+
+To build a release, run this first, type the password and press Enter:
+
+```sh
+read -rs RMC_KEYSTORE_PASSWORD
+```
+
+Then, from this folder, with `ANDROID_HOME` set to the SDK's folder:
+
+```sh
+export RMC_KEYSTORE_PASSWORD RMC_KEYSTORE_FILE="$HOME/rmc-release.p12"
+rm -rf app/build/outputs/apk/release
+./gradlew --no-daemon --no-configuration-cache :app:assembleRelease
+unset RMC_KEYSTORE_PASSWORD
 "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk | grep "SHA-256 digest"
 ```
 
-`scripts/check-release-signing.sh` checks all this with a throwaway key: a release build stops without the key, and with it the app is signed with that key and no other. CI runs it.
+The app is in `app/build/outputs/apk/release/app-release.apk`. Install it only if the last line shows the fingerprint saved when the key was made. `apksigner` writes it in lowercase, without colons.
+
+`scripts/check-release-signing.sh` checks all this with a throwaway key: a release build stops without the key, and with it the app is signed with that key and no other. It also checks that debug builds use the debug key, and deletes the release app it built. CI runs it.
 
 ## Tests
 

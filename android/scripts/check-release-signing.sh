@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # Checks how release builds are signed, with a throwaway key: without the key's file and password the
 # build stops and names what is missing, and with them the app is signed with that key and no other.
-# Needs ANDROID_HOME. Never uses the real key.
+# Debug builds are signed with this computer's debug key only. Needs ANDROID_HOME. Never uses the
+# real key, and deletes the release app it built, which could never be updated on a phone.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 unset RMC_KEYSTORE_FILE RMC_KEYSTORE_PASSWORD
+: "${ANDROID_HOME:?Set it to the Android SDK folder}"
 
 folder=$(mktemp -d)
-trap 'rm -rf "$folder"' EXIT
+trap 'rm -rf "$folder" app/build/outputs/apk/release' EXIT
 key="$folder/throwaway.p12"
 password=$(openssl rand -hex 16)
 PASSWORD=$password keytool -genkeypair -keystore "$key" -storetype PKCS12 -storepass:env PASSWORD \
@@ -29,19 +31,28 @@ refuses() {
   echo "Refused as expected: $expected"
 }
 
-refuses 'Not set: RMC_KEYSTORE_FILE, RMC_KEYSTORE_PASSWORD'
-refuses 'Not set: RMC_KEYSTORE_FILE' RMC_KEYSTORE_FILE= RMC_KEYSTORE_PASSWORD="$password"
-refuses 'Not set: RMC_KEYSTORE_PASSWORD' RMC_KEYSTORE_FILE="$key"
+refuses 'Not set: RMC_KEYSTORE_FILE, RMC_KEYSTORE_PASSWORD.'
+refuses 'Not set: RMC_KEYSTORE_FILE.' RMC_KEYSTORE_FILE= RMC_KEYSTORE_PASSWORD="$password"
+refuses 'Not set: RMC_KEYSTORE_PASSWORD.' RMC_KEYSTORE_FILE="$key" RMC_KEYSTORE_PASSWORD=
+refuses 'RMC_KEYSTORE_FILE is not a full path: throwaway.p12' \
+  RMC_KEYSTORE_FILE=throwaway.p12 RMC_KEYSTORE_PASSWORD="$password"
 refuses "RMC_KEYSTORE_FILE is not a file: $folder/missing.p12" \
   RMC_KEYSTORE_FILE="$folder/missing.p12" RMC_KEYSTORE_PASSWORD="$password"
 
-RMC_KEYSTORE_FILE=$key RMC_KEYSTORE_PASSWORD=$password ./gradlew --no-configuration-cache :app:assembleRelease
+# signed_only_by <app> <key file> <password> <alias>
+signed_only_by() {
+  local expected signers
+  expected=$(PASSWORD=$3 keytool -exportcert -keystore "$2" -storepass:env PASSWORD -alias "$4" | shasum -a 256 | cut -d' ' -f1)
+  "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$1" > "$folder/certificates"
+  signers=$(sed -n 's/.*certificate SHA-256 digest: //p' "$folder/certificates" | sort -u)
+  if [ "$signers" != "$expected" ]; then
+    echo "$1 is signed with: $signers. Expected only: $expected" >&2
+    exit 1
+  fi
+  echo "$1 is signed with the expected key and no other."
+}
 
-expected=$(PASSWORD=$password keytool -exportcert -keystore "$key" -storepass:env PASSWORD -alias rmc | sha256sum | cut -d' ' -f1)
-"$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk > "$folder/certificates"
-signers=$(sed -n 's/.*certificate SHA-256 digest: //p' "$folder/certificates" | sort -u)
-if [ "$signers" != "$expected" ]; then
-  echo "The app is signed with: $signers. Expected only: $expected" >&2
-  exit 1
-fi
-echo 'The release app is signed with the given key and no other.'
+RMC_KEYSTORE_FILE=$key RMC_KEYSTORE_PASSWORD=$password \
+  ./gradlew --no-configuration-cache :app:assembleRelease :app:assembleDebug
+signed_only_by app/build/outputs/apk/release/app-release.apk "$key" "$password" rmc
+signed_only_by app/build/outputs/apk/debug/app-debug.apk "$HOME/.android/debug.keystore" android androiddebugkey
