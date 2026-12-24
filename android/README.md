@@ -19,7 +19,37 @@ Dependencies are locked in the `gradle.lockfile` files and checked against the S
 GRADLE_USER_HOME=$(mktemp -d) ./gradlew --no-configuration-cache --write-verification-metadata sha256 buildEnvironment :app:dependencies :core:dependencies :core:test :core:pitest :app:assembleDebug
 ```
 
-Builds are signed with OwnDroid's `app/testkey.jks` unless `StoreFile`, `StorePassword`, `KeyPassword` and `KeyAlias` are passed as Gradle properties.
+Debug builds are signed with the debug key Android's tools make on each computer. They are for development only: phones in use get release builds.
+
+## Release builds
+
+A release build is signed with the project's private key and stops without it. Android only accepts an update signed with the same key as the installed app, so the key is made once and never changes. It stays off GitHub.
+
+Make the key once, with JDK 21. `keytool` asks for a new password:
+
+```sh
+keytool -genkeypair -keystore "$HOME/rmc-release.p12" -storetype PKCS12 -alias rmc -keyalg RSA -keysize 4096 -validity 18250 -dname "CN=Roubaram Meu Celular"
+```
+
+Keep the file and its password in a password manager, and one more copy offline. Without them, installed phones cannot be updated: the app has to be removed and installed again.
+
+Build from this folder. [`.env.example`](.env.example) lists the two variables:
+
+```sh
+export RMC_KEYSTORE_FILE="$HOME/rmc-release.p12"
+read -rs RMC_KEYSTORE_PASSWORD && export RMC_KEYSTORE_PASSWORD   # type the password, then Enter
+./gradlew --no-configuration-cache :app:assembleRelease
+unset RMC_KEYSTORE_PASSWORD
+```
+
+The app is in `app/build/outputs/apk/release/app-release.apk`. Before installing it, compare the SHA-256 fingerprints these two commands print. `apksigner` writes the same digits in lowercase, without colons:
+
+```sh
+keytool -list -v -keystore "$HOME/rmc-release.p12" -alias rmc | grep SHA256:
+"$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk | grep "SHA-256 digest"
+```
+
+`scripts/check-release-signing.sh` checks all this with a throwaway key: a release build stops without the key, and with it the app is signed with that key and no other. CI runs it.
 
 ## Tests
 

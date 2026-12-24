@@ -6,13 +6,29 @@ plugins {
     alias(libs.plugins.serialization)
 }
 
+// Release builds are signed with the private key. Debug builds use the debug key Android's tools make.
+val keystoreFile = providers.environmentVariable("RMC_KEYSTORE_FILE").filter { it.isNotBlank() }
+val keystorePassword = providers.environmentVariable("RMC_KEYSTORE_PASSWORD").filter { it.isNotBlank() }
+
+val checkReleaseKey by tasks.registering {
+    val file = keystoreFile
+    val password = keystorePassword
+    doLast {
+        val missing = mapOf("RMC_KEYSTORE_FILE" to file, "RMC_KEYSTORE_PASSWORD" to password).filterValues { !it.isPresent }.keys
+        if (missing.isNotEmpty()) throw GradleException("Not set: ${missing.joinToString()}. A release build needs the private signing key: see android/README.md.")
+        if (!File(file.get()).isFile) throw GradleException("RMC_KEYSTORE_FILE is not a file: ${file.get()}")
+    }
+}
+
+tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(checkReleaseKey) }
+
 android {
     signingConfigs {
-        create("defaultSignature") {
-            storeFile = file(project.findProperty("StoreFile") ?: "testkey.jks")
-            storePassword = (project.findProperty("StorePassword") as String?) ?: "testkey"
-            keyPassword = (project.findProperty("KeyPassword") as String?) ?: "testkey"
-            keyAlias = (project.findProperty("KeyAlias") as String?) ?: "testkey"
+        create("release") {
+            storeFile = keystoreFile.orNull?.let(::File)
+            storePassword = keystorePassword.orNull
+            keyPassword = keystorePassword.orNull
+            keyAlias = "rmc"
         }
     }
     namespace = "br.com.roubarammeucelular"
@@ -38,10 +54,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("defaultSignature")
-        }
-        debug {
-            signingConfig = signingConfigs.getByName("defaultSignature")
+            signingConfig = signingConfigs.getByName("release")
         }
         create("fastDebug") {
             initWith(getByName("debug"))
