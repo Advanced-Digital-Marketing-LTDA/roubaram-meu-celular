@@ -18,4 +18,5 @@ jobs:
       pull-requests: write
     # Langlo main, the commit that raises the review to 60 turns
     uses: Advanced-Digital-Marketing-LTDA/Langlo/.github/workflows/reusable-claude-review.yml@945ef44c3b253f52bb02396e458f5af4269f20b3
-    secrets: inherit
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
