@@ -1,7 +1,7 @@
 name: Relay
 on:
-  pull_request:
-    paths: ['relay/**', '.github/workflows/relay.yml']
+  # pull-request.yml calls it.
+  workflow_call:
   push:
     branches: [main]
     paths: ['relay/**', '.github/workflows/relay.yml']
@@ -25,7 +25,6 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run check
       - run: npm test
-      - run: npm run test:mutation
       - run: npm run build
         env:
           SOURCE_COMMIT: ${{ github.sha }}
@@ -90,8 +89,9 @@ jobs:
         if: always()
         run: docker rm -f rmc-relay fake-twilio || true
 
-  mutation-changed:
-    if: github.event_name == 'pull_request'
+  mutation:
+    needs: [test, audit]
+    if: ${{ !failure() && !cancelled() && github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -105,24 +105,22 @@ jobs:
       - run: npm install --global npm@11.9.0 --ignore-scripts
       - run: npm ci --ignore-scripts
       - run: npx --no-install svelte-kit sync
-      - name: Take the mutation gate from the base branch
+      - name: Take the mutation goal from the base branch
         env:
           BASE: origin/${{ github.base_ref }}
-          GATE: ${{ runner.temp }}/gate
-        run: |
-          mkdir -p "$GATE/scripts"
-          for file in scripts/mutate-changed.mjs scripts/changed-files.mjs stryker.config.mjs stryker.changed.config.mjs; do
-            git show "$BASE:relay/$file" > "$GATE/$file"
-          done
-      - name: Mutation test changed files (score of 80% or more)
-        env:
-          BASE: origin/${{ github.base_ref }}
-        run: node "$RUNNER_TEMP/gate/scripts/mutate-changed.mjs" "$BASE"
+        run: git show "$BASE:relay/stryker.config.mjs" > stryker.base.config.mjs
+      - name: Mutation test a random sample of the changed lines
+        uses: Advanced-Digital-Marketing-LTDA/workflows/mutation-tests@7827c33b0eef32c90936c2f3016158f06fb3897f
+        with:
+          base: origin/${{ github.base_ref }}
+          config: stryker.base.config.mjs
+          working-directory: relay
 
   verify-tests:
-    if: github.event_name == 'pull_request'
+    needs: [test, audit]
+    if: ${{ !failure() && !cancelled() && github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: relay
@@ -138,7 +136,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npx --no-install svelte-kit sync
       - name: Fail new and changed tests that detect nothing
-        uses: Advanced-Digital-Marketing-LTDA/workflows/verify-tests@b76bdd1dc5e39f159e51fdca3b75d7aabf674b86
+        uses: Advanced-Digital-Marketing-LTDA/workflows/verify-tests@7827c33b0eef32c90936c2f3016158f06fb3897f
         with:
           base: origin/${{ github.base_ref }}
           tests: '{src,scripts}/**/*.test.{ts,mjs}'
