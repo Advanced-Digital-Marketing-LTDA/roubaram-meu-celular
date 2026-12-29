@@ -1,7 +1,7 @@
 name: Android
 on:
-  pull_request:
-    paths: ['android/**', '.github/workflows/android.yml']
+  # pull-request.yml calls it.
+  workflow_call:
   push:
     branches: [main]
     paths: ['android/**', '.github/workflows/android.yml']
@@ -25,7 +25,32 @@ jobs:
       - name: Install Android platform 37.0 and build tools 37.0.0
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0" > /dev/null
       - run: ./gradlew --no-daemon :core:test
-      - run: ./gradlew --no-daemon :core:pitest
       - run: ./gradlew --no-daemon :app:assembleDebug
       - name: Release builds need a private key and are signed with it alone
         run: scripts/check-release-signing.sh
+
+  mutation:
+    needs: test
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Install Android platform 37.0 and build tools 37.0.0
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0" > /dev/null
+      - run: ./gradlew --no-daemon :core:testClasses
+      - name: Mutation test the changed lines
+        uses: Advanced-Digital-Marketing-LTDA/workflows/mutation-tests@b7c51ce179d3837abbc9ed3c3a5ab05f1aacd549
+        with:
+          base: origin/${{ github.base_ref }}
+          tool: pitest
+          package: ':core'
+          goal: '100'
+          working-directory: android
