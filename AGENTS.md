@@ -3,7 +3,12 @@
 One repo for the relay and the Android app. `relay` holds the SvelteKit relay (adapter-node, deployed by Coolify from `/relay`). `android` holds the Android app, started from OwnDroid (GPL-3.0); keep OwnDroid's `LICENSE.md` and `NOTICE.md` in that folder and add each change from OwnDroid to `NOTICE.md`.
 
 - Tests: only functionality, property and mutation tests. No content tests. The relay's end-to-end tests are functionality tests run against the built container.
-- Test core mechanics, not scenarios. Test each mechanic in isolation with invariants (rules that always hold) and metamorphic properties (change one input, check the direction of the result) over generated inputs. Never assert on one named scenario, date, seed or exact outcome. Every test must fail when its mechanic is broken.
+- Test core behavior, not examples.
+  - Test each function or feature on its own, over many generated inputs.
+  - Check invariants (rules that must always hold) and metamorphic properties (change one input, check that the result moves the right way).
+  - Never tie a test to one specific example, record, date, seed or exact output.
+  - Every test must fail when the behavior it covers is broken.
+  - Write a few tests that cover a behavior, not many that each cover one case.
 - Relay: on a pull request a random sample of the changed lines must score 80% or more. Android: every mutant on changed lines must be killed. Every night a random half of the code is tested, and an issue lists the weak spots.
 - Every valid review finding gets a failing test before its fix. Watch it fail, fix, watch it pass, commit both together.
 - Before a pull request, run the PR Review Toolkit agents `pr-test-analyzer` and `silent-failure-hunter` on the change and fix what they find, test first. The adversarial review runs on every pull request.
