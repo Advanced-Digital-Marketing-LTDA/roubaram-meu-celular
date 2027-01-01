@@ -108,7 +108,7 @@ it('needs somebody who can stop: a contact, or an owner with another email', asy
 });
 
 it.each(['contactName', 'contactPhone', 'contactWhatsapp', 'contactEmail'] as const)('refuses a contact of whom only %s is filled in', async field => {
-  const result = await submit({ ...typed, ...noContact, [field]: typed[field] });
+  const result = await submit({ ...typed, ...noContact, ...Object.fromEntries(Object.entries(typed).filter(([name]) => name === field)) });
   expect(result).toMatchObject({ status: 400 });
   expect((result as { data: { invalid: string[] } }).data.invalid).not.toContain(field);
   expect(rows('owners')).toEqual([]);

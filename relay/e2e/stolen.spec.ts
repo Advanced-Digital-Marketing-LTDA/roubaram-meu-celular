@@ -93,12 +93,14 @@ test.describe('a wrong password for a stop', () => {
     await expect(page.locator('#stopPassword')).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     const code = await codeSentTo(request, phone.ownerOtherEmails);
-    for (const password of ['outra senha', ownerPassword]) {
+    const stopWith = async (password: string) => {
       await page.locator('#stopPassword').fill(password);
       await page.locator('#code').fill(code);
       await button(page, 'ownerStop').click();
-      if (password !== ownerPassword) await expect(page.locator('#stopPassword')).toHaveAccessibleDescription(/\w/);
-    }
+    };
+    await stopWith('outra senha');
+    await expect(page.locator('#stopPassword')).toHaveAccessibleDescription(/\w/);
+    await stopWith(ownerPassword);
     await expect(status(page)).toHaveAttribute('data-command', 'stop');
     await expect(page.locator('#stopPassword')).toHaveCount(0);
     expect((await emailTo(request, phone.ownerEmail)).status()).toBe(404);

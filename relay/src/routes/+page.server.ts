@@ -34,12 +34,8 @@ function signIn({ cookies }: RequestEvent, person: Person): never {
   redirect(303, '/');
 }
 
-const EMAILS: Record<Purpose, (code: string) => { subject: string; text: string }> = {
-  contact: code => signInEmail(code),
-  owner: code => signInEmail(code),
-  stop: code => ({ subject: 'Seu código para parar', text: `Roubaram Meu Celular: seu código para parar o modo roubado é ${code}. Vale por 10 minutos. Não passe para ninguém.` })
-};
 const signInEmail = (code: string) => ({ subject: 'Seu código para entrar', text: `Roubaram Meu Celular: seu código para entrar é ${code}. Vale por 10 minutos. Não passe para ninguém.` });
+const stopEmail = (code: string) => ({ subject: 'Seu código para parar', text: `Roubaram Meu Celular: seu código para parar o modo roubado é ${code}. Vale por 10 minutos. Não passe para ninguém.` });
 
 /** Sends a code to the emails of whoever has the number, and answers alike if nobody does. */
 async function sendCode(event: RequestEvent, typed: Typed, { phone, purpose }: { phone: string; purpose: Purpose }) {
@@ -51,7 +47,7 @@ async function sendCode(event: RequestEvent, typed: Typed, { phone, purpose }: {
   if ('tooMany' in made) return refused(event, 429, `Too many sign-in codes ${made.tooMany}`, { ...typed, problem: made.tooMany === IN_A_MINUTE ? 'tooSoon' : 'tooManyCodes' });
   const sent = { ...NOTHING_ELSE, ...typed, codeId: made.id, askedAt: visit.now };
   try {
-    const refusals = made.to.length > 0 ? await sendEmail({ to: made.to, ...EMAILS[purpose](made.code) }) : [];
+    const refusals = made.to.length > 0 ? await sendEmail({ to: made.to, ...(purpose === 'stop' ? stopEmail : signInEmail)(made.code) }) : [];
     for (const refusal of refusals) logError(errorEntry(refusal, contextOf(event, 'app', 502)));
   } catch (error) {
     const context = contextOf(event, 'app', 502);
@@ -65,12 +61,12 @@ async function sendCode(event: RequestEvent, typed: Typed, { phone, purpose }: {
 
 const typedCode = (form: FormData) => ({ id: typedText(form.get('codeId')), code: typedText(form.get('code')).replace(/\s/g, '') });
 
-const CODE_FORMS = { owner: 'ownerCode', contact: 'contact' } as const;
+const codeForm = (role: Person['role']): Form => (role === 'owner' ? 'ownerCode' : 'contact');
 
 /** An action that sends a sign-in code. */
 const askCode = (role: Person['role']) => async (event: RequestEvent) => {
   const form = await event.request.formData();
-  const typed = { form: CODE_FORMS[role], phone: typedText(form.get('phone')) };
+  const typed = { form: codeForm(role), phone: typedText(form.get('phone')) };
   const phone = phoneNumber(typed.phone);
   if (phone === null) return refused(event, 400, 'Phone number is not valid', { ...typed, problem: 'number' });
   return sendCode(event, typed, { phone, purpose: role });
@@ -81,7 +77,7 @@ const enterCode = (role: Person['role']) => async (event: RequestEvent) => {
   const form = await event.request.formData();
   const { id, code } = typedCode(form);
   const person = personWithCode(database(), { id, code, role }, Date.now());
-  if (person === null) return refused(event, 403, 'Sign-in code is wrong or has expired', { form: CODE_FORMS[role], problem: 'code', phone: typedText(form.get('phone')), codeId: id });
+  if (person === null) return refused(event, 403, 'Sign-in code is wrong or has expired', { form: codeForm(role), problem: 'code', phone: typedText(form.get('phone')), codeId: id });
   return signIn(event, person);
 };
 
