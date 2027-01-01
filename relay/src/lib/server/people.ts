@@ -23,7 +23,7 @@ const trimmed = (value: unknown) => (typeof value === 'string' ? value.trim() : 
 export const isEmail = (text: string) => text.length <= MAX_EMAIL_LENGTH && EMAIL.test(text);
 
 /** An address as its mailbox: without capital letters, and without the tag some servers take after a plus sign. */
-const mailbox = (email: string) => email.toLowerCase().replace(/\+.*(?=@)/, '');
+const mailbox = (email: string) => email.toLowerCase().replace(/\+[^@]*/, '');
 
 /** Whether two addresses reach the same mailbox. */
 export const isSameEmail = (one: string, other: string) => mailbox(one) === mailbox(other);
@@ -57,7 +57,7 @@ export function parsePerson(input: unknown): { person: Person } | { invalid: Per
  * Reads the owner's emails that are not open on the phone, typed with commas between them, or gives null if one is wrong.
  * The owner's main email is wrong here: the stolen phone shows what arrives there.
  */
-export function parseOtherEmails(typed: string, mainEmail: string): string[] | null {
+export function parseOtherEmails({ typed, mainEmail }: { typed: string; mainEmail: string }): string[] | null {
   const emails = typed.split(',').map(email => email.trim()).filter(Boolean);
   const different = emails.filter((email, index) => emails.findIndex(other => isSameEmail(other, email)) === index);
   if (different.length > MAX_OTHER_EMAILS || different.some(email => !isEmail(email) || isSameEmail(email, mainEmail.trim()))) return null;
@@ -68,8 +68,8 @@ export function parseOtherEmails(typed: string, mainEmail: string): string[] | n
  * Whether another owner has the same contact under another email. A contact's code opens the phones of every owner who chose
  * them, so a wrong email on one owner's form must not get a code that opens another's.
  */
-export function hasOtherEmailElsewhere(db: DatabaseSync, contact: Person, ownerPhone: string): boolean {
-  const elsewhere = db.prepare('SELECT contacts.email FROM contacts JOIN owners ON owners.id = owner_id WHERE contacts.phone = ? AND owners.phone <> ?').all(contact.phone, ownerPhone);
+export function hasOtherEmailElsewhere(db: DatabaseSync, contact: Person, owner: Person): boolean {
+  const elsewhere = db.prepare('SELECT contacts.email FROM contacts JOIN owners ON owners.id = owner_id WHERE contacts.phone = ? AND owners.phone <> ?').all(contact.phone, owner.phone);
   return elsewhere.some(({ email }) => String(email).toLowerCase() !== contact.email.toLowerCase());
 }
 

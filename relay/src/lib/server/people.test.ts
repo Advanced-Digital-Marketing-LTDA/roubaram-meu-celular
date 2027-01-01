@@ -61,7 +61,7 @@ describe('parseOtherEmails', () => {
   it('keeps each mailbox once, whatever the spaces, empty places and capital letters, and takes at most 5', async () => {
     await fc.assert(fc.property(fc.array(shouted, { maxLength: 8 }), fc.constantFrom(',', ' , ', ',,', ',\n'), (emails, comma) => {
       const mailboxes = new Set(emails.map(email => email.toLowerCase()));
-      const read = parseOtherEmails(emails.join(comma), 'main@example.com.br');
+      const read = parseOtherEmails({ typed: emails.join(comma), mainEmail: 'main@example.com.br' });
       if (mailboxes.size > 5) expect(read).toBeNull();
       else expect(read?.map(email => email.toLowerCase())).toEqual([...mailboxes]);
     }));
@@ -70,7 +70,7 @@ describe('parseOtherEmails', () => {
   it('refuses the whole list when one is the main email or no email at all', async () => {
     await fc.assert(fc.property(fc.uniqueArray(address, { maxLength: 3 }), address, fc.constantFrom('same', 'loud', 'text'), fc.nat(3), (emails, main, kind, place) => {
       const wrong = { same: main, loud: main.toUpperCase(), text: 'ana' }[kind];
-      expect(parseOtherEmails(emails.toSpliced(place, 0, wrong).join(','), ` ${main} `)).toBeNull();
+      expect(parseOtherEmails({ typed: emails.toSpliced(place, 0, wrong).join(','), mainEmail: ` ${main} ` })).toBeNull();
     }));
   });
 });

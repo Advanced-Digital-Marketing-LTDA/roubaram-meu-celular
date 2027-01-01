@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import { createServer, type Socket } from 'node:net';
 import { createServer as createTlsServer, TLSSocket } from 'node:tls';
 
@@ -22,7 +23,7 @@ export interface SmtpOptions {
 }
 
 /** Undoes the quoted-printable form in which the relay sends text. */
-const decodeText = (sent: string) => Buffer.from(sent.replace(/=\r\n/g, '').replace(/=([0-9A-F]{2})/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16))), 'latin1').toString('utf8');
+const decodeText = (sent: string) => Buffer.from(sent.replaceAll('=\r\n', '').replace(/=([0-9A-F]{2})/g, (_, hex: string) => String.fromCodePoint(Number.parseInt(hex, 16))), 'latin1').toString('utf8');
 
 /** Undoes the encoded words in which a header holds letters with accents. */
 const decodeHeader = (sent: string) =>
@@ -36,111 +37,138 @@ function readMessage(raw: string) {
   return { subject: decodeHeader(String(/^Subject: (.*)$/m.exec(headers)?.[1])), text: decodeText(raw.slice(end + 4).replace(/^\.\./gm, '.')).replaceAll('\r\n', '\n') };
 }
 
-/** An SMTP server for tests. It keeps what it gets, refuses what it is told to, and never sends mail on. */
-export function startSmtpServer(options: SmtpOptions, port = 0) {
-  const { key, cert, refusal, user, password } = options;
-  const received: Received[] = [];
-  /** Every line that arrived without encryption. */
-  const inTheClear: string[] = [];
-  const open = new Set<Socket>();
+/** What the server got: whole emails, and every line that arrived without encryption. */
+type Log = { received: Received[]; inTheClear: string[] };
 
-  function talk(socket: Socket, isEncrypted: boolean, isGreeted = true) {
-    const say = (line: string) => socket.write(`${line}\r\n`);
-    const refusesAt = (at: Refusal['at']) => refusal?.at === at;
-    let waiting = '';
-    let isSignedIn = false;
-    let from = '';
-    let to: string[] = [];
-    let content: string | null = null;
+const addressIn = (argument: string) => argument.slice(argument.indexOf('<') + 1, argument.indexOf('>'));
 
-    function answer(line: string) {
-      if (!isEncrypted) inTheClear.push(line);
-      const [verb, ...rest] = line.split(' ');
-      const argument = rest.join(' ');
-      switch (verb.toUpperCase()) {
-        case 'EHLO':
-          say('250-test');
-          if (!isEncrypted && !options.isPlain) say('250-STARTTLS');
-          return say(isEncrypted && !options.isOpen ? '250 AUTH PLAIN' : '250 8BITMIME');
-        case 'STARTTLS':
-          if (options.isPlain) return say('502 no');
-          say('220 go');
-          socket.removeListener('data', take);
-          return talk(new TLSSocket(socket, { isServer: true, key, cert }), true, false);
-        case 'AUTH':
-          if (options.isOpen) return say('502 no');
-          if (refusesAt('AUTH')) return say(`${refusal!.status} no ${user}`);
-          isSignedIn = argument === `PLAIN ${Buffer.from(`\0${user}\0${password}`).toString('base64')}`;
-          return say(isSignedIn ? '235 welcome' : '535 wrong');
-        case 'MAIL':
-          from = String(/<(.*?)>/.exec(argument)?.[1]);
-          to = [];
-          if (refusesAt('MAIL')) return say(`${refusal!.status} no ${from}`);
-          return say(isSignedIn || options.isPlain || options.isOpen ? '250 ok' : '530 sign in first');
-        case 'RCPT': {
-          const recipient = String(/<(.*?)>/.exec(argument)?.[1]);
-          if (refusesAt('RCPT') && (refusal!.recipients ?? [recipient]).includes(recipient)) return say(`${refusal!.status} no ${recipient}`);
-          to.push(recipient);
-          return say('250 ok');
-        }
-        case 'DATA':
-          if (to.length === 0) return say('503 no recipients');
-          content = '';
-          return say('354 go');
-        case 'QUIT':
-          say('221 bye');
-          return socket.end();
-        default:
-          return say('250 ok');
-      }
-    }
+/** One client's talk with the server, from the greeting to the end. */
+class Conversation {
+  readonly #options: SmtpOptions;
+  readonly #log: Log;
+  readonly #socket: Socket;
+  readonly #isEncrypted: boolean;
+  #waiting = '';
+  #isSignedIn = false;
+  #from = '';
+  #to: string[] = [];
+  #content: string[] | null = null;
 
-    function take(chunk: Buffer) {
-      waiting += chunk.toString('latin1');
-      for (let end = waiting.indexOf('\r\n'); end !== -1; end = waiting.indexOf('\r\n')) {
-        const line = waiting.slice(0, end);
-        waiting = waiting.slice(end + 2);
-        if (content === null) {
-          answer(line);
-          if (/^starttls$/i.test(line) && !options.isPlain) return;
-        } else if (line !== '.') {
-          content += `${line}\r\n`;
-        } else {
-          const message = readMessage(content);
-          content = null;
-          if (options.ending === 'hang up') return socket.destroy();
-          if (options.ending === 'silent') return;
-          if (refusesAt('DATA')) {
-            say(`${refusal!.status} no ${to.join(' ')}`);
-          } else {
-            received.push({ from, to, ...message });
-            say('250 taken');
-          }
-        }
-      }
-    }
-
-    open.add(socket);
-    socket.on('close', () => open.delete(socket));
+  constructor(options: SmtpOptions, log: Log, { socket, isEncrypted }: { socket: Socket; isEncrypted: boolean }) {
+    this.#options = options;
+    this.#log = log;
+    this.#socket = socket;
+    this.#isEncrypted = isEncrypted;
     // A client that does not trust the certificate cuts the connection.
     socket.on('error', () => socket.destroy());
-    socket.on('data', take);
-    if (isGreeted) say('220 test');
+    socket.on('data', this.#take);
   }
 
-  const server = options.tls === 'implicit' ? createTlsServer({ key, cert }, socket => talk(socket, true)) : createServer(socket => talk(socket, false));
-  return new Promise<{ port: number; received: Received[]; inTheClear: string[]; stop(): Promise<void> }>((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(port, () => {
-      resolve({
-        port: (server.address() as { port: number }).port,
-        received,
-        inTheClear,
-        stop: () => new Promise(done => {
-          server.close(() => done());
-          for (const socket of open) socket.destroy();
-        })
-      });
-    });
-  });
+  say(line: string) {
+    this.#socket.write(`${line}\r\n`);
+  }
+
+  readonly #take = (chunk: Buffer) => {
+    const lines = (this.#waiting + chunk.toString('latin1')).split('\r\n');
+    this.#waiting = String(lines.pop());
+    for (const line of lines) {
+      if (this.#content === null) this.#answer(line);
+      else if (line === '.') this.#finish(this.#content);
+      else this.#content.push(line);
+    }
+  };
+
+  #answer(line: string) {
+    if (!this.#isEncrypted) this.#log.inTheClear.push(line);
+    const [verb] = line.split(' ');
+    const handle = this.#handlers[verb.toUpperCase()];
+    if (handle === undefined) this.say('250 ok');
+    else handle(line.slice(verb.length + 1));
+  }
+
+  readonly #handlers: Partial<Record<string, (argument: string) => void>> = {
+    EHLO: () => {
+      const { isPlain, isOpen } = this.#options;
+      const offer = this.#isEncrypted ? !isOpen && 'AUTH PLAIN' : !isPlain && 'STARTTLS';
+      this.say('250-test');
+      this.say(`250 ${offer || '8BITMIME'}`);
+    },
+    STARTTLS: () => {
+      if (this.#options.isPlain) return this.say('502 no');
+      this.say('220 go');
+      this.#socket.removeListener('data', this.#take);
+      const { key, cert } = this.#options;
+      new Conversation(this.#options, this.#log, { socket: new TLSSocket(this.#socket, { isServer: true, key, cert }), isEncrypted: true });
+    },
+    AUTH: argument => {
+      const { user, password, isOpen } = this.#options;
+      if (isOpen) return this.say('502 no');
+      if (this.#refuses('AUTH', user)) return;
+      const login = Buffer.from(['', user, password].join('\0')).toString('base64');
+      this.#isSignedIn = argument === `PLAIN ${login}`;
+      this.say(this.#isSignedIn ? '235 welcome' : '535 wrong');
+    },
+    MAIL: argument => {
+      this.#from = addressIn(argument);
+      this.#to = [];
+      if (this.#refuses('MAIL', this.#from)) return;
+      const takesAnyone = this.#options.isPlain || this.#options.isOpen;
+      this.say(this.#isSignedIn || takesAnyone ? '250 ok' : '530 sign in first');
+    },
+    RCPT: argument => {
+      const recipient = addressIn(argument);
+      const isTaken = this.#options.refusal?.recipients?.includes(recipient) === false;
+      if (!isTaken && this.#refuses('RCPT', recipient)) return;
+      this.#to.push(recipient);
+      this.say('250 ok');
+    },
+    DATA: () => {
+      if (this.#to.length === 0) return this.say('503 no recipients');
+      this.#content = [];
+      this.say('354 go');
+    },
+    QUIT: () => {
+      this.say('221 bye');
+      this.#socket.end();
+    }
+  };
+
+  /** Refuses if the server was told to refuse here. The answer names what it is about, as real servers do. */
+  #refuses(at: Refusal['at'], about: string): boolean {
+    const { refusal } = this.#options;
+    if (refusal?.at !== at) return false;
+    this.say(`${refusal.status} no ${about}`);
+    return true;
+  }
+
+  #finish(content: string[]) {
+    this.#content = null;
+    const { ending } = this.#options;
+    if (ending === 'hang up') this.#socket.destroy();
+    if (ending !== undefined || this.#refuses('DATA', this.#to.join(' '))) return;
+    this.#log.received.push({ from: this.#from, to: this.#to, ...readMessage(`${content.join('\r\n')}\r\n`) });
+    this.say('250 taken');
+  }
+}
+
+/** An SMTP server for tests. It keeps what it gets, refuses what it is told to, and never sends mail on. */
+export async function startSmtpServer(options: SmtpOptions, port = 0) {
+  const log: Log = { received: [], inTheClear: [] };
+  const open = new Set<Socket>();
+  const isEncrypted = options.tls === 'implicit';
+  const greet = (socket: Socket) => {
+    open.add(socket);
+    socket.on('close', () => open.delete(socket));
+    new Conversation(options, log, { socket, isEncrypted }).say('220 test');
+  };
+  const server = isEncrypted ? createTlsServer({ key: options.key, cert: options.cert }, greet) : createServer(greet);
+  server.listen(port);
+  await once(server, 'listening');
+  const stop = async () => {
+    const closed = once(server, 'close');
+    server.close();
+    for (const socket of open) socket.destroy();
+    await closed;
+  };
+  return { ...log, port: (server.address() as { port: number }).port, stop };
 }

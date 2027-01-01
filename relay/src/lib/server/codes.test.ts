@@ -23,15 +23,15 @@ afterEach(() => db.close());
 
 const ask = (phone: string, now: number, network = '203.0.113.7') => newCode(db, { phone, purpose: 'contact' }, { network, now });
 const made = (phone: string, now: number) => ask(phone, now) as NewCode;
-const contactWith = (from: DatabaseSync, id: string, code: string, now: number) => personWithCode(from, { id, code, role: 'contact' }, now);
+const contactWith = (sent: Pick<NewCode, 'id' | 'code'>, now: number) => personWithCode(db, { ...sent, role: 'contact' }, now);
 const isGiven = (answer: ReturnType<typeof ask>) => 'code' in answer;
 const wrongFor = (code: string) => (code === '000000' ? '000001' : '000000');
 
 it('signs a contact in once', () => {
   const { id, code } = made(CONTACT, START);
   expect(code).toMatch(/^\d{6}$/);
-  expect(contactWith(db, id, code, START)).toEqual({ role: 'contact', phone: CONTACT });
-  expect(contactWith(db, id, code, START)).toBeNull();
+  expect(contactWith({ id, code }, START)).toEqual({ role: 'contact', phone: CONTACT });
+  expect(contactWith({ id, code }, START)).toBeNull();
 });
 
 const emails = fc.uniqueArray(fc.nat().map(number => `box${number}@example.com`), { minLength: 1, maxLength: 5 });
@@ -42,13 +42,13 @@ it('sends an owner code to every other email, never the main one, and a contact 
     db.exec('DELETE FROM sign_in_codes');
     const ownerId = saveOwner(db, person(OWNER), { ...person(CONTACT), email: contactEmail }, 1);
     saveOtherEmails(db, ownerId, others);
-    const sentTo = (phone: string, purpose: Purpose) => (newCode(db, { phone, purpose }, { network: '203.0.113.7', now: START }) as NewCode).to;
+    const sentTo = (who: { phone: string; purpose: Purpose }) => (newCode(db, who, { network: '203.0.113.7', now: START }) as NewCode).to;
     for (const purpose of ['owner', 'stop'] as const) {
-      expect(new Set(sentTo(OWNER, purpose))).toEqual(new Set(others));
-      expect(sentTo(CONTACT, purpose)).toEqual([]);
+      expect(new Set(sentTo({ phone: OWNER, purpose }))).toEqual(new Set(others));
+      expect(sentTo({ phone: CONTACT, purpose })).toEqual([]);
     }
-    expect(sentTo(CONTACT, 'contact')).toEqual([contactEmail]);
-    expect(sentTo(OWNER, 'contact')).toEqual([]);
+    expect(sentTo({ phone: CONTACT, purpose: 'contact' })).toEqual([contactEmail]);
+    expect(sentTo({ phone: OWNER, purpose: 'contact' })).toEqual([]);
   }));
 });
 
@@ -99,21 +99,21 @@ it('gives a number the next code after a full minute', () => {
 
 it('works for 10 minutes', () => {
   const late = made(CONTACT, START);
-  expect(contactWith(db, late.id, late.code, START + 10 * MINUTE)).toBeNull();
-  expect(contactWith(db, late.id, late.code, START + 10 * MINUTE - 1)).not.toBeNull();
+  expect(contactWith({ id: late.id, code: late.code }, START + 10 * MINUTE)).toBeNull();
+  expect(contactWith({ id: late.id, code: late.code }, START + 10 * MINUTE - 1)).not.toBeNull();
 });
 
 it.each([[4, true], [5, false]])('after %i wrong codes takes the right one: %s', (wrong, works) => {
   const { id, code } = made(CONTACT, START);
-  for (let index = 0; index < wrong; index += 1) expect(contactWith(db, id, wrongFor(code), START)).toBeNull();
-  expect(contactWith(db, id, code, START) !== null).toBe(works);
+  for (let index = 0; index < wrong; index += 1) expect(contactWith({ id, code: wrongFor(code) }, START)).toBeNull();
+  expect(contactWith({ id, code }, START) !== null).toBe(works);
 });
 
 it('refuses a code used with the request of another code', () => {
   const first = made(CONTACT, START);
   const second = made(CONTACT, START + MINUTE);
-  expect(contactWith(db, second.id, first.code === second.code ? wrongFor(first.code) : first.code, START + MINUTE)).toBeNull();
-  expect(contactWith(db, 'none', first.code, START)).toBeNull();
+  expect(contactWith({ id: second.id, code: first.code === second.code ? wrongFor(first.code) : first.code }, START + MINUTE)).toBeNull();
+  expect(contactWith({ id: 'none', code: first.code }, START)).toBeNull();
 });
 
 it('gives a visitor at most 1 code of a kind a minute and 5 in all an hour for a number, whenever they are asked for', async () => {
@@ -137,14 +137,14 @@ it('counts each number apart, and forgets a code that was not sent', () => {
   expect(isGiven(ask(OWNER, START))).toBe(true);
   expect(isGiven(ask(CONTACT, START))).toBe(false);
   dropCode(db, id);
-  expect(contactWith(db, id, code, START)).toBeNull();
+  expect(contactWith({ id, code }, START)).toBeNull();
   expect(isGiven(ask(CONTACT, START))).toBe(true);
 });
 
 it('counts codes whose tries are used up', () => {
   for (let index = 0; index < 5; index += 1) {
     const { id, code } = made(CONTACT, START + index * MINUTE);
-    for (let tries = 0; tries < 5; tries += 1) contactWith(db, id, wrongFor(code), START + index * MINUTE);
+    for (let tries = 0; tries < 5; tries += 1) contactWith({ id, code: wrongFor(code) }, START + index * MINUTE);
   }
   expect(isGiven(ask(CONTACT, START + 5 * MINUTE))).toBe(false);
 });

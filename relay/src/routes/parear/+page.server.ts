@@ -29,22 +29,35 @@ function readPerson(typed: Record<FormField, string>, who: 'owner' | 'contact') 
 /** Whether every field of the contact was left empty, because the owner has none. */
 const hasNoContact = (typed: Record<FormField, string>) => FIELDS.every(field => typed[`contact${field}`].trim() === '');
 
+/** The contact's fields that are the owner's too. A code for the contact must not reach whoever holds the stolen phone. */
+function sharedFields(owner: Person, contact: Person | null): WrongField[] {
+  if (contact === null) return [];
+  const shared: WrongField[] = [];
+  if (contact.phone === owner.phone) shared.push('contactPhone');
+  if (isSameEmail(contact.email, owner.email)) shared.push('contactEmail');
+  return shared;
+}
+
+/** Reads the owner's other emails, or gives null if they are wrong. Without a contact only the owner can stop, which takes a code at one of them. */
+function readOtherEmails(typed: Record<FormField, string>): string[] | null {
+  const emails = parseOtherEmails({ typed: typed.ownerOtherEmails, mainEmail: typed.ownerEmail });
+  return hasNoContact(typed) && emails?.length === 0 ? null : emails;
+}
+
+type ReadForm = { owner: Person; contact: Person | null; otherEmails: string[]; password: string };
+
 /** Reads the people, the owner's other emails and their password, or names every wrong field. */
-function readForm(typed: Record<FormField, string>, password: unknown): { owner: Person; contact: Person | null; otherEmails: string[]; password: string } | { invalid: WrongField[] } {
+function readForm(typed: Record<FormField, string>, password: unknown): ReadForm | { invalid: WrongField[] } {
   const owner = readPerson(typed, 'owner');
-  const contact = hasNoContact(typed) ? null : readPerson(typed, 'contact');
-  const otherEmails = parseOtherEmails(typed.ownerOtherEmails, typed.ownerEmail);
-  const invalid: WrongField[] = [owner, contact].flatMap(result => (result !== null && 'invalid' in result ? result.invalid : []));
-  // Without a contact only the owner can stop, which takes a code at one of these emails.
-  if (otherEmails === null || (contact === null && otherEmails.length === 0)) invalid.push('ownerOtherEmails');
+  const contact = hasNoContact(typed) ? { person: null } : readPerson(typed, 'contact');
+  const otherEmails = readOtherEmails(typed);
+  const invalid: WrongField[] = [owner, contact].flatMap(result => ('invalid' in result ? result.invalid : []));
+  if (otherEmails === null) invalid.push('ownerOtherEmails');
   if (!isPassword(password)) return { invalid: [...invalid, 'ownerPassword'] };
   if (invalid.length > 0) return { invalid };
-  const people = { owner: (owner as { person: Person }).person, contact: contact && (contact as { person: Person }).person };
-  // A code for the contact must not reach whoever holds the stolen phone, by number or by email.
-  const shared: WrongField[] = [];
-  if (people.contact?.phone === people.owner.phone) shared.push('contactPhone');
-  if (people.contact !== null && isSameEmail(people.contact.email, people.owner.email)) shared.push('contactEmail');
-  return shared.length > 0 ? { invalid: shared } : { ...people, otherEmails: otherEmails!, password };
+  const people = { owner: (owner as { person: Person }).person, contact: (contact as { person: Person | null }).person };
+  const shared = sharedFields(people.owner, people.contact);
+  return shared.length > 0 ? { invalid: shared } : { ...people, otherEmails: otherEmails as string[], password };
 }
 
 export const actions = {
@@ -70,7 +83,7 @@ export const actions = {
     smtp();
     const db = database();
     const hash = await hashPassword(read.password);
-    if (read.contact !== null && hasOtherEmailElsewhere(db, read.contact, read.owner.phone)) return wrong(['contactEmail']);
+    if (read.contact !== null && hasOtherEmailElsewhere(db, read.contact, read.owner)) return wrong(['contactEmail']);
     const code = inTransaction(db, () => {
       const ownerId = saveOwner(db, read.owner, read.contact, now);
       saveOtherEmails(db, ownerId, read.otherEmails);

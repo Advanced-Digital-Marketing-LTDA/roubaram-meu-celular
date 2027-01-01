@@ -36,14 +36,23 @@ export const addressHeader = () => required('ADDRESS_HEADER');
 
 const TLS_MODES = ['implicit', 'starttls'] as const;
 
-/** The mail server that sends the relay's email. There is no mode without encryption, because the codes sign people in. */
-export function smtp() {
+function smtpPort(): number {
   const port = Number(required('SMTP_PORT'));
-  if (!Number.isInteger(port) || port < 1 || port > 65_535) throw new Error('SMTP_PORT must be a port number');
+  const isInRange = port >= 1 && port <= 65_535;
+  if (!isInRange || !Number.isInteger(port)) throw new Error('SMTP_PORT must be a port number');
+  return port;
+}
+
+function smtpTls() {
   const mode = required('SMTP_TLS');
   const tls = TLS_MODES.find(known => known === mode);
   if (tls === undefined) throw new Error(`SMTP_TLS must be ${TLS_MODES.join(' or ')}`);
+  return tls;
+}
+
+/** The mail server that sends the relay's email. There is no mode without encryption, because the codes sign people in. */
+export function smtp() {
   const from = required('SMTP_FROM');
   if (!isEmail(from)) throw new Error('SMTP_FROM must be an email address');
-  return { host: required('SMTP_HOST'), port, tls, user: required('SMTP_USER'), password: required('SMTP_PASSWORD'), from };
+  return { host: required('SMTP_HOST'), port: smtpPort(), tls: smtpTls(), user: required('SMTP_USER'), password: required('SMTP_PASSWORD'), from };
 }

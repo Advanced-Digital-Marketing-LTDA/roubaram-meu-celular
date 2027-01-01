@@ -57,7 +57,8 @@ export function stopperOf(db: DatabaseSync, ownerId: string): { phone: string; c
  * code sent to an email that is not on the phone: whoever holds the stolen phone may have forced the password out of them.
  */
 export function giveCommand(db: DatabaseSync, person: Person, { phoneId, command, isConfirmed = false }: { phoneId: string; command: Command; isConfirmed?: boolean }, now: number): void {
-  if (command === 'stop' && person.role === 'owner' && !isConfirmed) return refuse(403, 'An owner stops with the password and an emailed code');
+  const isOwnerStop = command === 'stop' && person.role === 'owner';
+  if (isOwnerStop && !isConfirmed) return refuse(403, 'An owner stops with the password and an emailed code');
   inTransaction(db, () => {
     if (!phonesOf(db, person).some(phone => phone.phoneId === phoneId)) return refuse(403, 'Phone is not one of this person');
     db.prepare('INSERT INTO commands (phone_id, command, role, name, given_at) VALUES (?, ?, ?, ?, ?)').run(phoneId, command, person.role, giverName(db, person, phoneId), now);
