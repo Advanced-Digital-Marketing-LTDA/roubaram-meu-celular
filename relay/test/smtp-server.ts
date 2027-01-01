@@ -42,11 +42,11 @@ type Log = { received: Received[]; inTheClear: string[] };
 
 const addressIn = (argument: string) => argument.slice(argument.indexOf('<') + 1, argument.indexOf('>'));
 
-type Command = { line: string; verb: string; argument: string };
+type Command = { verb: string; argument: string };
 
 function readCommand(line: string): Command {
   const [verb] = line.split(' ');
-  return { line, verb: verb.toUpperCase(), argument: line.slice(verb.length + 1) };
+  return { verb: verb.toUpperCase(), argument: line.slice(verb.length + 1) };
 }
 
 /** One client's talk with the server, from the greeting to the end. */
@@ -82,6 +82,7 @@ class Conversation {
     const lines = (this.#waiting + chunk.toString('latin1')).split('\r\n');
     this.#waiting = String(lines.pop());
     for (const line of lines) {
+      if (!this.#isEncrypted) this.#log.inTheClear.push(line);
       if (this.#content === null) this.#answer(readCommand(line));
       else if (line === '.') this.#finish(this.#content);
       else this.#content.push(line);
@@ -89,58 +90,68 @@ class Conversation {
   };
 
   #answer(command: Command) {
-    if (!this.#isEncrypted) this.#log.inTheClear.push(command.line);
-    const handle = this.#handlers.get(command.verb);
-    if (handle === undefined) this.say('250 ok');
-    else handle(command);
+    switch (command.verb) {
+      case 'EHLO': return this.#greet();
+      case 'STARTTLS': return this.#encrypt();
+      case 'AUTH': return this.#signIn(command);
+      case 'MAIL': return this.#start(command);
+      case 'RCPT': return this.#address(command);
+      case 'DATA': return this.#open();
+      case 'QUIT': return this.#end();
+      default: return this.say('250 ok');
+    }
   }
 
-  readonly #handlers = new Map<string, (command: Command) => void>(Object.entries({
-    EHLO: () => {
-      const { isPlain, isOpen } = this.#options;
-      const offer = this.#isEncrypted ? !isOpen && 'AUTH PLAIN' : !isPlain && 'STARTTLS';
-      this.say('250-test');
-      this.say(`250 ${offer || '8BITMIME'}`);
-    },
-    STARTTLS: () => {
-      if (this.#options.isPlain) return this.say('502 no');
-      this.say('220 go');
-      this.#socket.removeListener('data', this.#take);
-      const { key, cert } = this.#options;
-      new Conversation(this.#options, this.#log, { socket: new TLSSocket(this.#socket, { isServer: true, key, cert }), isEncrypted: true }).listen();
-    },
-    AUTH: ({ argument }: Command) => {
-      const { user, password, isOpen } = this.#options;
-      if (isOpen) return this.say('502 no');
-      if (this.#refuses({ at: 'AUTH', about: user })) return;
-      const login = Buffer.from(['', user, password].join('\0')).toString('base64');
-      this.#isSignedIn = argument === `PLAIN ${login}`;
-      this.say(this.#isSignedIn ? '235 welcome' : '535 wrong');
-    },
-    MAIL: ({ argument }: Command) => {
-      this.#from = addressIn(argument);
-      this.#to = [];
-      if (this.#refuses({ at: 'MAIL', about: this.#from })) return;
-      const takesAnyone = this.#options.isPlain || this.#options.isOpen;
-      this.say(this.#isSignedIn || takesAnyone ? '250 ok' : '530 sign in first');
-    },
-    RCPT: ({ argument }: Command) => {
-      const recipient = addressIn(argument);
-      const isTaken = this.#options.refusal?.recipients?.includes(recipient) === false;
-      if (!isTaken && this.#refuses({ at: 'RCPT', about: recipient })) return;
-      this.#to.push(recipient);
-      this.say('250 ok');
-    },
-    DATA: () => {
-      if (this.#to.length === 0) return this.say('503 no recipients');
-      this.#content = [];
-      this.say('354 go');
-    },
-    QUIT: () => {
-      this.say('221 bye');
-      this.#socket.end();
-    }
-  }));
+  #greet() {
+    const { isPlain, isOpen } = this.#options;
+    const offer = this.#isEncrypted ? !isOpen && 'AUTH PLAIN' : !isPlain && 'STARTTLS';
+    this.say('250-test');
+    this.say(`250 ${offer || '8BITMIME'}`);
+  }
+
+  #encrypt() {
+    if (this.#options.isPlain) return this.say('502 no');
+    this.say('220 go');
+    this.#socket.removeListener('data', this.#take);
+    const { key, cert } = this.#options;
+    new Conversation(this.#options, this.#log, { socket: new TLSSocket(this.#socket, { isServer: true, key, cert }), isEncrypted: true }).listen();
+  }
+
+  #signIn({ argument }: Command) {
+    const { user, password, isOpen } = this.#options;
+    if (isOpen) return this.say('502 no');
+    if (this.#refuses({ at: 'AUTH', about: user })) return;
+    const login = Buffer.from(['', user, password].join('\0')).toString('base64');
+    this.#isSignedIn = argument === `PLAIN ${login}`;
+    this.say(this.#isSignedIn ? '235 welcome' : '535 wrong');
+  }
+
+  #start({ argument }: Command) {
+    this.#from = addressIn(argument);
+    this.#to = [];
+    if (this.#refuses({ at: 'MAIL', about: this.#from })) return;
+    const takesAnyone = this.#options.isPlain || this.#options.isOpen;
+    this.say(this.#isSignedIn || takesAnyone ? '250 ok' : '530 sign in first');
+  }
+
+  #address({ argument }: Command) {
+    const recipient = addressIn(argument);
+    const isTaken = this.#options.refusal?.recipients?.includes(recipient) === false;
+    if (!isTaken && this.#refuses({ at: 'RCPT', about: recipient })) return;
+    this.#to.push(recipient);
+    this.say('250 ok');
+  }
+
+  #open() {
+    if (this.#to.length === 0) return this.say('503 no recipients');
+    this.#content = [];
+    this.say('354 go');
+  }
+
+  #end() {
+    this.say('221 bye');
+    this.#socket.end();
+  }
 
   /** Refuses if the server was told to refuse here. The answer names what it is about, as real servers do. */
   #refuses({ at, about }: { at: Refusal['at']; about: string }): boolean {
