@@ -1,4 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
+import * as fc from 'fast-check';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { prepareSchema } from './database';
 import { saveOwner } from './people';
@@ -53,10 +54,17 @@ it('shuts out a contact who was replaced, and an owner whose sessions are ended'
   expect(tokens.map(token => personWith(db, token, START))).toEqual([null, null, other, otherContact]);
 });
 
-it('signs a contact out when they are saved again, because their email may have changed', () => {
-  const token = startSession(db, contact, START);
-  saveOwner(db, person(OWNER), { ...person(CONTACT), email: 'new@example.com' }, 2);
-  expect(personWith(db, token, START)).toBeNull();
+it('signs a contact out whenever they are saved again, and nobody else', async () => {
+  const phones = fc.uniqueArray(fc.integer({ min: 10, max: 99 }).map(number => `+55119000000${number}`), { minLength: 2, maxLength: 5 });
+  await fc.assert(fc.property(phones, fc.nat(), ([saved, ...others], box) => {
+    const ownerOf = (phone: string) => person(phone.replace('+5511', '+5521'));
+    for (const phone of [saved, ...others]) saveOwner(db, ownerOf(phone), person(phone), 1);
+    const signIn = (phone: string) => ({ phone, token: startSession(db, { role: 'contact', phone }, START) });
+    const [again, rest] = [signIn(saved), others.map(signIn)];
+    saveOwner(db, ownerOf(saved), { ...person(saved), email: `box${box}@example.com` }, 2);
+    expect(personWith(db, again.token, START)).toBeNull();
+    for (const { phone, token } of rest) expect(personWith(db, token, START)).toEqual({ role: 'contact', phone });
+  }));
 });
 
 it('removes expired sessions when another starts', () => {

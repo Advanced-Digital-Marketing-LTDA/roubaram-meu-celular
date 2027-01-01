@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import * as fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { SCHEMA_V5 } from '../../../test/schema-v5';
 import { database, inTransaction, openDatabase, prepareSchema } from './database';
@@ -53,21 +54,32 @@ describe('openDatabase', () => {
     expect(close).toHaveBeenCalledOnce();
   });
 
-  it('adds what is new to a database of version 5, and keeps what it holds', () => {
+  it('adds what is new to a database of version 5, and keeps what it holds', async () => {
     const shape = (db: DatabaseSync) =>
       db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name").all().map(({ name }) => [name, db.prepare('SELECT * FROM pragma_table_info(?)').all(String(name))]);
-    const old = closedAfterwards(new DatabaseSync(join(dir, 'relay.db')));
-    old.exec(SCHEMA_V5);
-    addOwner(old, 'one');
-    old.exec("INSERT INTO sign_in_codes (id, phone, network, code_hash, sent_at, tries_left) VALUES ('c', '1', 'n', 'h', 1, 5)");
+    const codes = (db: DatabaseSync) => db.prepare('SELECT * FROM sign_in_codes ORDER BY id').all().map(row => ({ ...row }));
     const fresh = closedAfterwards(new DatabaseSync(':memory:'));
     prepareSchema(fresh);
-    old.close();
-    for (const db of [open(), open()]) {
-      expect(owners(db)).toEqual(['one']);
-      expect(db.prepare('SELECT id, purpose FROM sign_in_codes').all().map(row => ({ ...row }))).toEqual([{ id: 'c', purpose: 'contact' }]);
-      expect(shape(db)).toEqual(shape(fresh));
-    }
+    const ids = fc.uniqueArray(fc.string({ minLength: 1, unit: 'grapheme-ascii' }), { maxLength: 5 });
+    await fc.assert(fc.property(ids, ids, fc.nat(), (ownerIds, codeIds, sentAt) => {
+      const folder = mkdtempSync(join(dir, 'v5-'));
+      const old = new DatabaseSync(join(folder, 'relay.db'));
+      old.exec(SCHEMA_V5);
+      for (const id of ownerIds) addOwner(old, id);
+      for (const id of codeIds) old.prepare("INSERT INTO sign_in_codes (id, phone, network, code_hash, sent_at, tries_left) VALUES (?, ?, 'n', 'h', ?, 5)").run(id, id, sentAt);
+      const before = { owners: owners(old), codes: codes(old) };
+      old.close();
+      for (let opening = 0; opening < 2; opening += 1) {
+        const db = openDatabase(folder);
+        try {
+          expect(owners(db)).toEqual(before.owners);
+          expect(codes(db)).toEqual(before.codes.map(code => ({ ...code, purpose: 'contact' })));
+          expect(shape(db)).toEqual(shape(fresh));
+        } finally {
+          db.close();
+        }
+      }
+    }), { numRuns: 25 });
   });
 
   it('fails when the folder does not exist', () => {
