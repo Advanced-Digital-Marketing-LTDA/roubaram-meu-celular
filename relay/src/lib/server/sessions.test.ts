@@ -53,6 +53,12 @@ it('shuts out a contact who was replaced, and an owner whose sessions are ended'
   expect(tokens.map(token => personWith(db, token, START))).toEqual([null, null, other, otherContact]);
 });
 
+it('signs a contact out when they are saved again, because their email may have changed', () => {
+  const token = startSession(db, contact, START);
+  saveOwner(db, person(OWNER), { ...person(CONTACT), email: 'new@example.com' }, 2);
+  expect(personWith(db, token, START)).toBeNull();
+});
+
 it('removes expired sessions when another starts', () => {
   startSession(db, contact, START);
   startSession(db, contact, START + 12 * HOUR);

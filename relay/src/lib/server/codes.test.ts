@@ -37,8 +37,8 @@ it('signs a contact in once', () => {
 const emails = fc.uniqueArray(fc.nat().map(number => `box${number}@example.com`), { minLength: 1, maxLength: 5 });
 const PURPOSES: Purpose[] = ['contact', 'owner', 'stop'];
 
-it('sends an owner code to every other email, never the main one, and a contact code only to the contact', () => {
-  fc.assert(fc.property(emails, emails, (others, [contactEmail]) => {
+it('sends an owner code to every other email, never the main one, and a contact code only to the contact', async () => {
+  await fc.assert(fc.property(emails, emails, (others, [contactEmail]) => {
     db.exec('DELETE FROM sign_in_codes');
     const ownerId = saveOwner(db, person(OWNER), { ...person(CONTACT), email: contactEmail }, 1);
     saveOtherEmails(db, ownerId, others);
@@ -52,8 +52,8 @@ it('sends an owner code to every other email, never the main one, and a contact 
   }));
 });
 
-it("sends a contact's code to the email saved last, whichever owner it was saved for", () => {
-  fc.assert(fc.property(fc.uniqueArray(fc.integer({ min: 2, max: 1_000_000 }), { minLength: 2, maxLength: 5 }), times => {
+it("sends a contact's code to the email saved last, whichever owner it was saved for", async () => {
+  await fc.assert(fc.property(fc.uniqueArray(fc.integer({ min: 2, max: 1_000_000 }), { minLength: 2, maxLength: 5 }), times => {
     db.exec('DELETE FROM sign_in_codes');
     times.forEach((time, index) => saveOwner(db, person(`+55118000000${index}0`), { ...person(CONTACT), email: `saved${time}@example.com` }, time));
     expect(made(CONTACT, START).to).toEqual([`saved${Math.max(...times)}@example.com`]);
@@ -61,8 +61,8 @@ it("sends a contact's code to the email saved last, whichever owner it was saved
   }));
 });
 
-it('takes a code only for what it was sent for, and no longer once the people are saved again', () => {
-  fc.assert(fc.property(fc.constantFrom(...PURPOSES), fc.constantFrom(...PURPOSES), fc.boolean(), (purpose, used, isSavedAgain) => {
+it('takes a code only for what it was sent for, and no longer once the people are saved again', async () => {
+  await fc.assert(fc.property(fc.constantFrom(...PURPOSES), fc.constantFrom(...PURPOSES), fc.boolean(), (purpose, used, isSavedAgain) => {
     db.exec('DELETE FROM sign_in_codes');
     const phone = purpose === 'contact' ? CONTACT : OWNER;
     const { id, code } = newCode(db, { phone, purpose }, { network: '203.0.113.7', now: START }) as NewCode;
@@ -116,17 +116,18 @@ it('refuses a code used with the request of another code', () => {
   expect(contactWith(db, 'none', first.code, START)).toBeNull();
 });
 
-it('gives a visitor at most 1 code a minute and 5 an hour for a number, whenever they are asked for', async () => {
-  await fc.assert(fc.property(fc.array(fc.integer({ min: 0, max: 20 * MINUTE }), { maxLength: 40 }), waits => {
+it('gives a visitor at most 1 code of a kind a minute and 5 in all an hour for a number, whenever they are asked for', async () => {
+  const asks = fc.array(fc.tuple(fc.integer({ min: 0, max: 20 * MINUTE }), fc.constantFrom(...PURPOSES)), { maxLength: 40 });
+  await fc.assert(fc.property(asks, steps => {
     db.exec('DELETE FROM sign_in_codes');
-    const given: number[] = [];
+    const given: { time: number; purpose: Purpose }[] = [];
     let now = START;
-    for (const wait of waits) {
+    for (const [wait, purpose] of steps) {
       now += wait;
-      const recent = given.filter(time => time > now - HOUR);
-      const allowed = recent.length < 5 && recent.every(time => time <= now - MINUTE);
-      expect(isGiven(ask(CONTACT, now))).toBe(allowed);
-      if (allowed) given.push(now);
+      const recent = given.filter(({ time }) => time > now - HOUR);
+      const allowed = recent.length < 5 && recent.every(code => code.purpose !== purpose || code.time <= now - MINUTE);
+      expect(isGiven(newCode(db, { phone: CONTACT, purpose }, { network: '203.0.113.7', now }))).toBe(allowed);
+      if (allowed) given.push({ time: now, purpose });
     }
   }));
 });
@@ -155,14 +156,14 @@ it('gives the contact a code while a stranger elsewhere uses up their own', () =
 });
 
 it('gives a network at most 30 codes an hour for all numbers together', () => {
-  for (let index = 10; index < 40; index += 1) expect(isGiven(ask(`+55119000000${index}`, START))).toBe(true);
+  for (let index = 10; index < 40; index += 1) expect(isGiven(newCode(db, { phone: `+55119000000${index}`, purpose: PURPOSES[index % 3] }, { network: '203.0.113.7', now: START }))).toBe(true);
   expect(ask(CONTACT, START + HOUR - 1)).toEqual({ tooMany: 'from this network' });
   expect(isGiven(ask(CONTACT, START + HOUR - 1, '198.51.100.9'))).toBe(true);
   expect(isGiven(ask(CONTACT, START + HOUR))).toBe(true);
 });
 
 it('gives a number at most 20 codes an hour for all networks together', () => {
-  for (let index = 0; index < 20; index += 1) expect(isGiven(ask(CONTACT, START, `198.51.100.${index}`))).toBe(true);
+  for (let index = 0; index < 20; index += 1) expect(isGiven(newCode(db, { phone: CONTACT, purpose: PURPOSES[index % 3] }, { network: `198.51.100.${index}`, now: START }))).toBe(true);
   expect(ask(CONTACT, START + HOUR - 1)).toEqual({ tooMany: 'for this number from all networks' });
   expect(isGiven(ask(OWNER, START + HOUR - 1))).toBe(true);
   expect(isGiven(ask(CONTACT, START + HOUR))).toBe(true);

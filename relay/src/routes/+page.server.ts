@@ -2,7 +2,7 @@ import { fail, redirect, type RequestEvent } from '@sveltejs/kit';
 import { dropCode, IN_A_MINUTE, newCode, personWithCode, takeCode, type Purpose } from '#lib/server/codes.js';
 import { giveCommand, stopperOf, type Command } from '#lib/server/commands.js';
 import { database } from '#lib/server/database.js';
-import { EmailRefused, sendEmail } from '#lib/server/email.js';
+import { EmailNotSent, sendEmail } from '#lib/server/email.js';
 import { errorEntry, logError } from '#lib/server/log.js';
 import { visitOf } from '#lib/server/network.js';
 import { phoneNumber } from '#lib/server/people.js';
@@ -56,7 +56,7 @@ async function sendCode(event: RequestEvent, typed: Typed, { phone, purpose }: {
   } catch (error) {
     const context = contextOf(event, 'app', 502);
     logError(errorEntry(error, context));
-    if (!(error instanceof EmailRefused)) return fail(502, { ...sent, problem: 'unconfirmed' as Problem, errorId: context.id });
+    if (!(error instanceof EmailNotSent)) return fail(502, { ...sent, problem: 'unconfirmed' as Problem, errorId: context.id });
     dropCode(db, made.id);
     return fail(502, { ...sent, problem: 'notSent' as Problem, codeId: undefined, errorId: context.id });
   }

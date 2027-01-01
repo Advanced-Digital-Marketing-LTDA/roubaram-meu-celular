@@ -10,21 +10,28 @@ export interface Email {
   text: string;
 }
 
-/** The mail server answered that it will not take the email. After any other error the email may still arrive. */
-export class EmailRefused extends Error {
-  override name = 'EmailRefused';
+/** The email did not go out: no mail server took it. After any other error it may still arrive. */
+export class EmailNotSent extends Error {
+  override name = 'EmailNotSent';
 }
 
 /** What nodemailer adds to an error. Its message can hold an email address, so it never goes into the log. */
-type MailError = { code?: string; originalCode?: string; responseCode?: number; command?: string; rejectedErrors?: unknown[] };
+type MailError = { code?: string; originalCode?: string; responseCode?: number; command?: string; rejectedErrors?: MailError[] };
 
 const MIN_REFUSAL = 400;
+/** What goes wrong before the relay could hand over an email: no such server, nothing listening, no encryption or no sign-in. */
+const BEFORE_SENDING = ['EDNS', 'ECONNREFUSED', 'ETLS', 'EAUTH'];
 
 /** The same error in words that hold no address. */
 function withoutAddress(error: unknown): Error {
-  const { code, originalCode, responseCode, command }: MailError = Object(error);
-  if (Number(responseCode) >= MIN_REFUSAL) return new EmailRefused(`The mail server refused the email at ${command} with status ${responseCode}`, { cause: error });
-  return new Error(`The mail server did not confirm the email: ${originalCode ?? code}`, { cause: error });
+  const { code, originalCode, responseCode, command, rejectedErrors }: MailError = Object(error);
+  if (Number(responseCode) >= MIN_REFUSAL) {
+    const statuses = (rejectedErrors ?? [{ responseCode }]).map(refusal => refusal.responseCode);
+    return new EmailNotSent(`The mail server refused the email at ${command} with status ${statuses.join(', ')}`, { cause: error });
+  }
+  const reason = [code, originalCode].filter(Boolean).join(' ');
+  if (BEFORE_SENDING.some(known => known === code || known === originalCode)) return new EmailNotSent(`The email was not sent: ${reason}`, { cause: error });
+  return new Error(`The mail server did not confirm the email: ${reason}`, { cause: error });
 }
 
 /**

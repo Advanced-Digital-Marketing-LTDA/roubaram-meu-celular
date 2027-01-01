@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { database, inTransaction, openDatabase } from './database';
+import { SCHEMA_V5 } from '../../../test/schema-v5';
+import { database, inTransaction, openDatabase, prepareSchema } from './database';
 
 let dir: string;
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'rmc-')); });
@@ -53,16 +54,19 @@ describe('openDatabase', () => {
   });
 
   it('adds what is new to a database of version 5, and keeps what it holds', () => {
-    const old = open();
-    const before = old.prepare('SELECT name, sql FROM sqlite_schema ORDER BY name').all();
+    const shape = (db: DatabaseSync) =>
+      db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name").all().map(({ name }) => [name, db.prepare('SELECT * FROM pragma_table_info(?)').all(String(name))]);
+    const old = closedAfterwards(new DatabaseSync(join(dir, 'relay.db')));
+    old.exec(SCHEMA_V5);
     addOwner(old, 'one');
-    old.exec(`INSERT INTO sign_in_codes (id, phone, network, code_hash, sent_at, tries_left) VALUES ('c', '1', 'n', 'h', 1, 5);
-      DROP TABLE owner_other_emails; ALTER TABLE sign_in_codes DROP COLUMN purpose; PRAGMA user_version = 5`);
+    old.exec("INSERT INTO sign_in_codes (id, phone, network, code_hash, sent_at, tries_left) VALUES ('c', '1', 'n', 'h', 1, 5)");
+    const fresh = closedAfterwards(new DatabaseSync(':memory:'));
+    prepareSchema(fresh);
     old.close();
     for (const db of [open(), open()]) {
       expect(owners(db)).toEqual(['one']);
       expect(db.prepare('SELECT id, purpose FROM sign_in_codes').all().map(row => ({ ...row }))).toEqual([{ id: 'c', purpose: 'contact' }]);
-      expect(db.prepare('SELECT name, sql FROM sqlite_schema ORDER BY name').all()).toEqual(before);
+      expect(shape(db)).toEqual(shape(fresh));
     }
   });
 

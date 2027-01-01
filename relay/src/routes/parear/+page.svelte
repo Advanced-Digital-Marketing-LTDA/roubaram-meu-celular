@@ -16,7 +16,7 @@
   ] as const;
   const unlikeOwner: Partial<Record<string, string>> = {
     contactPhone: ' Use um número diferente do número do dono.',
-    contactEmail: ' Use um e-mail diferente do e-mail do dono.'
+    contactEmail: ' Use um e-mail diferente do e-mail do dono. Se este contato já ajuda outro dono, use o mesmo e-mail de lá.'
   };
   const wrongOtherEmails = $derived(refused?.invalid.includes('ownerOtherEmails'));
   const inputs = $derived(

@@ -6,7 +6,7 @@ import { getCACertificates, setDefaultCACertificates } from 'node:tls';
 import * as fc from 'fast-check';
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { startSmtpServer, type SmtpOptions } from '../../../test/smtp-server';
-import { EmailRefused, sendEmail } from './email';
+import { EmailNotSent, sendEmail } from './email';
 
 const FROM = 'relay@example.com';
 const trusted = getCACertificates('default');
@@ -61,7 +61,7 @@ it('tells a refusal by the server apart, with its status and without any address
   await fc.assert(fc.asyncProperty(tls, recipients, fc.constantFrom('AUTH', 'MAIL', 'RCPT', 'DATA'), fc.integer({ min: 400, max: 599 }), async (mode, to, at, status) => {
     await withServer({ tls: mode, refusal: { at, status } }, async ({ received }) => {
       const error = await sendEmail({ to, subject: 'x', text: 'x' }).catch((reason: unknown) => reason);
-      expect(error).toBeInstanceOf(EmailRefused);
+      expect(error).toBeInstanceOf(EmailNotSent);
       expect(String(error)).toContain(String(status));
       for (const secret of [...to, FROM, 'segredo']) expect((error as Error).stack).not.toContain(secret);
       expect(received).toEqual([]);
@@ -77,7 +77,7 @@ it('gives one refusal for each recipient the server will not take, and the other
       const refusals = await sendEmail({ to, subject: 'x', text: 'x' });
       expect(refusals).toHaveLength(count);
       for (const refusal of refusals) {
-        expect(refusal).toBeInstanceOf(EmailRefused);
+        expect(refusal).toBeInstanceOf(EmailNotSent);
         for (const address of to) expect(refusal.stack).not.toContain(address);
       }
       expect(received.map(email => email.to)).toEqual([to.slice(count)]);
@@ -92,7 +92,7 @@ it.each(['implicit', 'starttls'] as const)('does not call it a refusal when a se
     await withServer({ tls: mode, ending }, async () => {
       const error = await sendEmail({ to: ['a@example.com'], subject: 'x', text: 'x' }).catch((cause: unknown) => cause);
       expect(error).toBeInstanceOf(Error);
-      expect(error).not.toBeInstanceOf(EmailRefused);
+      expect(error).not.toBeInstanceOf(EmailNotSent);
       expect(String(error)).toContain(reason);
     });
   }
@@ -100,17 +100,32 @@ it.each(['implicit', 'starttls'] as const)('does not call it a refusal when a se
   for (const [limit] of wait.mock.calls) expect(limit).toBeLessThan(20_000);
 });
 
-it('says why nothing answers', async () => {
+it('knows that nothing was sent when no server is there', async () => {
+  const attempt = () => sendEmail({ to: ['a@example.com'], subject: 'x', text: 'x' }).catch((reason: unknown) => reason);
   await withServer({ tls: 'implicit' }, async server => {
     await server.stop();
-    await expect(sendEmail({ to: ['a@example.com'], subject: 'x', text: 'x' })).rejects.toThrow('ECONNREFUSED');
+    for (const [host, reason] of [['localhost', 'ECONNREFUSED'], ['missing.invalid', 'EDNS']]) {
+      vi.stubEnv('SMTP_HOST', host);
+      const error = await attempt();
+      expect(error).toBeInstanceOf(EmailNotSent);
+      expect(String(error)).toContain(reason);
+    }
   });
+});
+
+it('sends no email to a server that offers no sign-in', async () => {
+  for (const mode of ['implicit', 'starttls'] as const) {
+    await withServer({ tls: mode, isOpen: true }, async ({ received }) => {
+      await expect(sendEmail({ to: ['a@example.com'], subject: 'x', text: 'x' })).rejects.toThrow(EmailNotSent);
+      expect(received).toEqual([]);
+    });
+  }
 });
 
 it('sends neither password nor email to a server that offers no encryption or whose certificate is not trusted', async () => {
   const attempt = (options: Parameters<typeof withServer>[0]) =>
     withServer(options, async ({ received, inTheClear }) => {
-      await expect(sendEmail({ to: ['a@example.com'], subject: 'x', text: 'x' })).rejects.toThrow('mail server');
+      await expect(sendEmail({ to: ['a@example.com'], subject: 'x', text: 'x' })).rejects.toThrow('mail');
       expect(received).toEqual([]);
       expect(inTheClear.filter(line => /^(AUTH|MAIL|RCPT|DATA)/.test(line))).toEqual([]);
     });

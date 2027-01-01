@@ -22,8 +22,11 @@ const trimmed = (value: unknown) => (typeof value === 'string' ? value.trim() : 
 
 export const isEmail = (text: string) => text.length <= MAX_EMAIL_LENGTH && EMAIL.test(text);
 
-/** Whether two addresses reach the same mailbox. Mail servers do not tell capital letters apart. */
-export const isSameEmail = (one: string, other: string) => one.toLowerCase() === other.toLowerCase();
+/** An address as its mailbox: without capital letters, and without the tag some servers take after a plus sign. */
+const mailbox = (email: string) => email.toLowerCase().replace(/\+.*(?=@)/, '');
+
+/** Whether two addresses reach the same mailbox. */
+export const isSameEmail = (one: string, other: string) => mailbox(one) === mailbox(other);
 
 /** A phone number as typed, in E.164 form, or null if it is not one. */
 export function phoneNumber(value: unknown): string | null {
@@ -61,6 +64,15 @@ export function parseOtherEmails(typed: string, mainEmail: string): string[] | n
   return different;
 }
 
+/**
+ * Whether another owner has the same contact under another email. A contact's code opens the phones of every owner who chose
+ * them, so a wrong email on one owner's form must not get a code that opens another's.
+ */
+export function hasOtherEmailElsewhere(db: DatabaseSync, contact: Person, ownerPhone: string): boolean {
+  const elsewhere = db.prepare('SELECT contacts.email FROM contacts JOIN owners ON owners.id = owner_id WHERE contacts.phone = ? AND owners.phone <> ?').all(contact.phone, ownerPhone);
+  return elsewhere.some(({ email }) => String(email).toLowerCase() !== contact.email.toLowerCase());
+}
+
 /** Stores an owner with their trusted contact, if there is one, or updates the owner who has the same phone number. Gives the owner's id. */
 export function saveOwner(db: DatabaseSync, owner: Person, contact: Person | null, now: number): string {
   const saved = db.prepare(
@@ -68,7 +80,8 @@ export function saveOwner(db: DatabaseSync, owner: Person, contact: Person | nul
      ON CONFLICT (phone) DO UPDATE SET name = excluded.name, whatsapp = excluded.whatsapp, email = excluded.email
      RETURNING id`
   ).get(crypto.randomUUID(), owner.name, owner.phone, owner.whatsapp, owner.email, now) as { id: string };
-  // Codes sent before the change may have gone to an email that is no longer theirs.
+  // Codes and sessions from before the change may belong to an email that is no longer theirs.
+  db.prepare('DELETE FROM sessions WHERE contact_phone = ?').run(contact?.phone ?? null);
   db.prepare('UPDATE sign_in_codes SET tries_left = 0 WHERE phone IN (?, ?)').run(owner.phone, contact?.phone ?? owner.phone);
   if (contact === null) {
     db.prepare('DELETE FROM contacts WHERE owner_id = ?').run(saved.id);

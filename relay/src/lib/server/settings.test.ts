@@ -59,8 +59,8 @@ describe('smtp', () => {
   const valid = fc.record({ SMTP_HOST: word, SMTP_PORT: fc.integer({ min: 1, max: 65_535 }).map(String), SMTP_TLS: fc.constantFrom('implicit', 'starttls'), SMTP_USER: word, SMTP_PASSWORD: fc.string({ minLength: 1 }).filter(text => !text.includes('\0')), SMTP_FROM: word.map(name => `${name}@example.com`) });
   const use = (values: Record<string, string | undefined>) => { for (const [name, value] of Object.entries(values)) vi.stubEnv(name, value); };
 
-  it('reads any server, with nothing filled in for it', () => {
-    fc.assert(fc.property(valid, values => {
+  it('reads any server, with nothing filled in for it', async () => {
+    await fc.assert(fc.property(valid, values => {
       use(values);
       expect(smtp()).toEqual({ host: values.SMTP_HOST, port: Number(values.SMTP_PORT), tls: values.SMTP_TLS, user: values.SMTP_USER, password: values.SMTP_PASSWORD, from: values.SMTP_FROM });
     }));
@@ -72,8 +72,8 @@ describe('smtp', () => {
     fc.tuple(fc.constant('SMTP_TLS'), fc.constantFrom('none', 'STARTTLS', 'true')),
     fc.tuple(fc.constant('SMTP_FROM'), word)
   );
-  it('fails with the name of the one setting that is missing or wrong', () => {
-    fc.assert(fc.property(valid, wrong, (values, [name, value]) => {
+  it('fails with the name of the one setting that is missing or wrong', async () => {
+    await fc.assert(fc.property(valid, wrong, (values, [name, value]) => {
       use({ ...values, [name]: value });
       expect(() => smtp()).toThrow(name);
     }));

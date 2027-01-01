@@ -3,7 +3,7 @@ import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { newCode, type NewCode } from '#lib/server/codes.js';
 import { database } from '#lib/server/database.js';
 import { hashPassword } from '#lib/server/passwords.js';
-import { EmailRefused, sendEmail } from '#lib/server/email.js';
+import { EmailNotSent, sendEmail } from '#lib/server/email.js';
 import { saveOtherEmails, saveOwner } from '#lib/server/people.js';
 import { savePassword } from '#lib/server/signin.js';
 import { useDatabase } from '../../test/relay.js';
@@ -159,7 +159,7 @@ it('asks for a stop only for a signed-in owner who has another email', async () 
 });
 
 it('logs each address the mail server refused, and still takes the code that reached another', async () => {
-  email.mockResolvedValueOnce([new EmailRefused('first'), new EmailRefused('second')]);
+  email.mockResolvedValueOnce([new EmailNotSent('first'), new EmailNotSent('second')]);
   const { codeId } = (await submit('ownerCode', { phone: OWNER })) as { codeId: string };
   expect(logs()).toEqual(['first', 'second'].map(message => expect.objectContaining({ level: 'error', status: 502, message })));
   await expect(submit('ownerEnter', { phone: OWNER, codeId, code: sentCode() })).rejects.toMatchObject(goesHome);
@@ -221,7 +221,7 @@ it('says when a number has had its codes for the hour', async () => {
 });
 
 it('logs an email the mail server refused, and lets the contact ask again at once', async () => {
-  email.mockRejectedValueOnce(new EmailRefused('The server refused it'));
+  email.mockRejectedValueOnce(new EmailNotSent('The server refused it'));
   const result = await submit('code', { phone: CONTACT });
   expect(result).toMatchObject({ status: 502, data: { form: 'contact', problem: 'notSent', phone: CONTACT, codeId: undefined } });
   expect(logs()).toEqual([expect.objectContaining({ level: 'error', kind: 'app', status: 502, message: 'The server refused it', id: (result as { data: { errorId: string } }).data.errorId })]);
@@ -245,7 +245,7 @@ it('fails alike for every number while the relay has no mail settings, and uses 
 });
 
 it('logs why the email failed even if the code cannot be dropped', async () => {
-  email.mockRejectedValueOnce(new EmailRefused('The server refused it'));
+  email.mockRejectedValueOnce(new EmailNotSent('The server refused it'));
   database().exec("CREATE TRIGGER stop BEFORE DELETE ON sign_in_codes BEGIN SELECT RAISE(ABORT, 'disk problem'); END");
   try {
     await expect(submit('code', { phone: CONTACT })).rejects.toThrow('disk problem');

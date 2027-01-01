@@ -58,8 +58,8 @@ const address = fc.tuple(fc.stringMatching(/^[a-z]{1,8}$/), fc.stringMatching(/^
 const shouted = fc.tuple(address, fc.boolean()).map(([email, isLoud]) => (isLoud ? email.toUpperCase() : email));
 
 describe('parseOtherEmails', () => {
-  it('keeps each mailbox once, whatever the spaces, empty places and capital letters, and takes at most 5', () => {
-    fc.assert(fc.property(fc.array(shouted, { maxLength: 8 }), fc.constantFrom(',', ' , ', ',,', ',\n'), (emails, comma) => {
+  it('keeps each mailbox once, whatever the spaces, empty places and capital letters, and takes at most 5', async () => {
+    await fc.assert(fc.property(fc.array(shouted, { maxLength: 8 }), fc.constantFrom(',', ' , ', ',,', ',\n'), (emails, comma) => {
       const mailboxes = new Set(emails.map(email => email.toLowerCase()));
       const read = parseOtherEmails(emails.join(comma), 'main@example.com.br');
       if (mailboxes.size > 5) expect(read).toBeNull();
@@ -67,16 +67,21 @@ describe('parseOtherEmails', () => {
     }));
   });
 
-  it('refuses the whole list when one is the main email or no email at all', () => {
-    fc.assert(fc.property(fc.uniqueArray(address, { maxLength: 3 }), address, fc.constantFrom('same', 'loud', 'text'), fc.nat(3), (emails, main, kind, place) => {
+  it('refuses the whole list when one is the main email or no email at all', async () => {
+    await fc.assert(fc.property(fc.uniqueArray(address, { maxLength: 3 }), address, fc.constantFrom('same', 'loud', 'text'), fc.nat(3), (emails, main, kind, place) => {
       const wrong = { same: main, loud: main.toUpperCase(), text: 'ana' }[kind];
       expect(parseOtherEmails(emails.toSpliced(place, 0, wrong).join(','), ` ${main} `)).toBeNull();
     }));
   });
 });
 
-it('takes two addresses as one mailbox only if they differ in nothing but capital letters', () => {
-  fc.assert(fc.property(shouted, shouted, (one, other) => isSameEmail(one, other) === (one.toLowerCase() === other.toLowerCase()) && isSameEmail(one, one.toUpperCase())));
+it('knows a mailbox by its address, whatever the capital letters or the tag after a plus sign', async () => {
+  const tag = fc.stringMatching(/^(\+[a-z0-9+]{0,8})?$/);
+  await fc.assert(fc.property(address, address, tag, tag, (one, other, first, second) => {
+    const tagged = (email: string, text: string) => email.replace('@', `${text}@`);
+    expect(isSameEmail(tagged(one, first), tagged(one.toUpperCase(), second))).toBe(true);
+    expect(isSameEmail(tagged(one, first), tagged(other, second))).toBe(one === other);
+  }));
 });
 
 const rows = (db: DatabaseSync, table: string) => db.prepare(`SELECT * FROM ${table}`).all().map(row => ({ ...row }));
@@ -125,12 +130,12 @@ describe('saving people', () => {
     expect(rows(db, 'contacts')).toEqual([{ owner_id: other, ...contact, updated_at: 1000 }]);
   });
 
-  it("replaces one owner's other emails and nobody else's", () => {
+  it("replaces one owner's other emails and nobody else's", async () => {
     const db = memoryDatabase();
     const ids = [owner.phone, '+5511900000008'].map(phone => saveOwner(db, { ...owner, phone }, null, 1000));
     const stored = (id: string) => new Set(db.prepare('SELECT email FROM owner_other_emails WHERE owner_id = ?').all(id).map(row => row.email));
     const lists = fc.uniqueArray(address, { maxLength: 5 });
-    fc.assert(fc.property(lists, lists, lists, (first, second, others) => {
+    await fc.assert(fc.property(lists, lists, lists, (first, second, others) => {
       saveOtherEmails(db, ids[1], others);
       for (const emails of [first, second]) {
         saveOtherEmails(db, ids[0], emails);

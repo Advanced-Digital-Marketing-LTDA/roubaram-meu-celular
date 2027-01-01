@@ -148,6 +148,17 @@ it('stores an owner without a contact, and one without another email, and gives 
   }
 });
 
+it('refuses another email for a contact who already helps another owner, whose phones it would open', async () => {
+  const one = { ...typed, ownerPhone: '+5511900000006', contactPhone: '+5511900000005' };
+  const other = { ...one, ownerPhone: '+5511900000007' };
+  await submit(one);
+  const before = rows('contacts');
+  expect(await submit({ ...other, contactEmail: 'outro@example.com' })).toMatchObject({ status: 400, data: { invalid: ['contactEmail'] } });
+  expect(rows('contacts')).toEqual(before);
+  expect(await submit({ ...one, contactEmail: 'novo@example.com' })).toHaveProperty('qr');
+  expect(await submit({ ...other, contactEmail: 'NOVO@example.com' })).toHaveProperty('qr');
+});
+
 it('keeps nothing when the code cannot be stored, neither a new owner nor a new password', async () => {
   const before = rows('owners');
   database().exec("CREATE TRIGGER stop BEFORE INSERT ON pairing_codes BEGIN SELECT RAISE(ABORT, 'disk problem'); END");

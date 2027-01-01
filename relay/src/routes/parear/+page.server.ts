@@ -3,7 +3,7 @@ import { database, inTransaction } from '#lib/server/database.js';
 import { visitOf } from '#lib/server/network.js';
 import { newPairingCode } from '#lib/server/pairing.js';
 import { hashPassword, isPassword } from '#lib/server/passwords.js';
-import { isSameEmail, parseOtherEmails, parsePerson, saveOtherEmails, saveOwner, type Person } from '#lib/server/people.js';
+import { hasOtherEmailElsewhere, isSameEmail, parseOtherEmails, parsePerson, saveOtherEmails, saveOwner, type Person } from '#lib/server/people.js';
 import { qrPath } from '#lib/server/qr.js';
 import { logRefusal } from '#lib/server/refusals.js';
 import { isSetupKey, origin, smtp } from '#lib/server/settings.js';
@@ -57,11 +57,12 @@ export const actions = {
       return fail(403, { wrongKey: true, invalid: [] as WrongField[], values });
     }
 
+    const wrong = (invalid: WrongField[]) => {
+      logRefusal(event, 400, `Form is not valid: ${invalid.join(', ')}`);
+      return fail(400, { wrongKey: false, invalid, values });
+    };
     const read = readForm(values, form.get('ownerPassword'));
-    if ('invalid' in read) {
-      logRefusal(event, 400, `Form is not valid: ${read.invalid.join(', ')}`);
-      return fail(400, { wrongKey: false, invalid: read.invalid, values });
-    }
+    if ('invalid' in read) return wrong(read.invalid);
 
     const address = origin();
     // A relay without its sign-in settings must fail here, not during a theft.
@@ -69,6 +70,7 @@ export const actions = {
     smtp();
     const db = database();
     const hash = await hashPassword(read.password);
+    if (read.contact !== null && hasOtherEmailElsewhere(db, read.contact, read.owner.phone)) return wrong(['contactEmail']);
     const code = inTransaction(db, () => {
       const ownerId = saveOwner(db, read.owner, read.contact, now);
       saveOtherEmails(db, ownerId, read.otherEmails);

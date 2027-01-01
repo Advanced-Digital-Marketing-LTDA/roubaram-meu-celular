@@ -17,6 +17,8 @@ export interface SmtpOptions {
   ending?: 'silent' | 'hang up';
   /** Takes mail without offering encryption or a sign-in, as a broken or hostile server would. */
   isPlain?: boolean;
+  /** Takes encrypted mail from anyone, without offering a sign-in. */
+  isOpen?: boolean;
 }
 
 /** Undoes the quoted-printable form in which the relay sends text. */
@@ -59,13 +61,14 @@ export function startSmtpServer(options: SmtpOptions, port = 0) {
         case 'EHLO':
           say('250-test');
           if (!isEncrypted && !options.isPlain) say('250-STARTTLS');
-          return say(isEncrypted ? '250 AUTH PLAIN' : '250 8BITMIME');
+          return say(isEncrypted && !options.isOpen ? '250 AUTH PLAIN' : '250 8BITMIME');
         case 'STARTTLS':
           if (options.isPlain) return say('502 no');
           say('220 go');
           socket.removeListener('data', take);
           return talk(new TLSSocket(socket, { isServer: true, key, cert }), true, false);
         case 'AUTH':
+          if (options.isOpen) return say('502 no');
           if (refusesAt('AUTH')) return say(`${refusal!.status} no ${user}`);
           isSignedIn = argument === `PLAIN ${Buffer.from(`\0${user}\0${password}`).toString('base64')}`;
           return say(isSignedIn ? '235 welcome' : '535 wrong');
@@ -73,7 +76,7 @@ export function startSmtpServer(options: SmtpOptions, port = 0) {
           from = String(/<(.*?)>/.exec(argument)?.[1]);
           to = [];
           if (refusesAt('MAIL')) return say(`${refusal!.status} no ${from}`);
-          return say(isSignedIn || options.isPlain ? '250 ok' : '530 sign in first');
+          return say(isSignedIn || options.isPlain || options.isOpen ? '250 ok' : '530 sign in first');
         case 'RCPT': {
           const recipient = String(/<(.*?)>/.exec(argument)?.[1]);
           if (refusesAt('RCPT') && (refusal!.recipients ?? [recipient]).includes(recipient)) return say(`${refusal!.status} no ${recipient}`);
