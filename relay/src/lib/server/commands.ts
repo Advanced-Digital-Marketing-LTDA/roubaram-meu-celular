@@ -32,7 +32,7 @@ export function phonesOf(db: DatabaseSync, person: Person): ListedPhone[] {
   return db
     .prepare(
       `SELECT phones.id AS phoneId, owners.name AS ownerName, paired_at AS pairedAt, command, given_at AS givenAt, received_at AS receivedAt
-       FROM phones JOIN owners ON owners.id = phones.owner_id JOIN contacts ON contacts.owner_id = owners.id
+       FROM phones JOIN owners ON owners.id = phones.owner_id LEFT JOIN contacts ON contacts.owner_id = owners.id
        LEFT JOIN commands ON commands.id = (SELECT max(id) FROM commands WHERE phone_id = phones.id)
        WHERE ${column} = ? ORDER BY paired_at DESC, phones.id`
     )
@@ -46,12 +46,19 @@ function giverName(db: DatabaseSync, { role }: Person, phoneId: string): string 
   return (db.prepare(`SELECT name FROM phones JOIN ${people} = phones.owner_id WHERE phones.id = ?`).get(phoneId) as { name: string }).name;
 }
 
+/** What an owner needs to stop: their number, and whether they have an email that gets the code for it. */
+export function stopperOf(db: DatabaseSync, ownerId: string): { phone: string; canStop: boolean } {
+  const { phone, emails } = db.prepare('SELECT phone, (SELECT count(*) FROM owner_other_emails WHERE owner_id = id) AS emails FROM owners WHERE id = ?').get(ownerId) as { phone: string; emails: number };
+  return { phone, canStop: emails > 0 };
+}
+
 /**
- * Gives a phone a command, and wakes the phone if it is waiting. An owner cannot stop: whoever holds the stolen phone may
- * have forced the password out of its owner.
+ * Gives a phone a command, and wakes the phone if it is waiting. An owner stops only when confirmed, with the password and a
+ * code sent to an email that is not on the phone: whoever holds the stolen phone may have forced the password out of them.
  */
-export function giveCommand(db: DatabaseSync, person: Person, { phoneId, command }: { phoneId: string; command: Command }, now: number): void {
-  if (command === 'stop' && person.role !== 'contact') return refuse(403, 'Only the trusted contact can stop');
+export function giveCommand(db: DatabaseSync, person: Person, { phoneId, command, isConfirmed = false }: { phoneId: string; command: Command; isConfirmed?: boolean }, now: number): void {
+  const isOwnerStop = command === 'stop' && person.role === 'owner';
+  if (isOwnerStop && !isConfirmed) return refuse(403, 'An owner stops with the password and an emailed code');
   inTransaction(db, () => {
     if (!phonesOf(db, person).some(phone => phone.phoneId === phoneId)) return refuse(403, 'Phone is not one of this person');
     db.prepare('INSERT INTO commands (phone_id, command, role, name, given_at) VALUES (?, ?, ?, ?, ?)').run(phoneId, command, person.role, giverName(db, person, phoneId), now);

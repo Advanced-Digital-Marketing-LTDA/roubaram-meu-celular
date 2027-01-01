@@ -13,10 +13,13 @@ export const ownerPassword = 'segredo longo';
 
 export const newNumber = () => `+5511${randomInt(100_000_000, 1_000_000_000)}`;
 
+/** An address no other test uses, so the last email sent to it is this test's. */
+export const newEmail = () => `${randomInt(1_000_000_000)}@example.com`;
+
 export async function fillForm(page: Page, changes: Record<string, string> = {}) {
   const values = {
-    setupKey, ownerPassword, ownerName: 'Ana', ownerPhone: newNumber(), ownerWhatsapp: '', ownerEmail: 'ana@example.com',
-    contactName: 'Caio', contactPhone: newNumber(), contactWhatsapp: newNumber(), contactEmail: 'caio@example.com', ...changes
+    setupKey, ownerPassword, ownerName: 'Ana', ownerPhone: newNumber(), ownerWhatsapp: '', ownerEmail: newEmail(), ownerOtherEmails: newEmail(),
+    contactName: 'Caio', contactPhone: newNumber(), contactWhatsapp: newNumber(), contactEmail: newEmail(), ...changes
   };
   await page.goto('/parear', { waitUntil: 'networkidle' });
   for (const [name, value] of Object.entries(values)) await page.locator(`input[name="${name}"]`).fill(value as string);
@@ -47,11 +50,11 @@ export function newPhone() {
   return { signText, pair };
 }
 
-/** Pairs a new phone through /parear, and gives its id, a way to sign, and the numbers of its owner and contact. */
-export async function pairedPhone(page: Page, request: APIRequestContext) {
-  const { ownerPhone, contactPhone } = await fillForm(page);
+/** Pairs a new phone through /parear, and gives its id, a way to sign, and how to reach its owner and contact. */
+export async function pairedPhone(page: Page, request: APIRequestContext, changes: Record<string, string> = {}) {
+  const { ownerPhone, contactPhone, ownerEmail, ownerOtherEmails, contactEmail } = await fillForm(page, changes);
   const { signText, pair } = newPhone();
   const answer = await pair(request, codeIn((await submitForm(page)).html));
   expect(answer.status()).toBe(201);
-  return { phoneId: (await answer.json()).phoneId as string, signText, ownerPhone, contactPhone };
+  return { phoneId: (await answer.json()).phoneId as string, signText, ownerPhone, contactPhone, ownerEmail, ownerOtherEmails, contactEmail };
 }

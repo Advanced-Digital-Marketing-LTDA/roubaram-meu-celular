@@ -1,9 +1,9 @@
 import { DatabaseSync } from 'node:sqlite';
 import { setImmediate } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { giveCommand, nextCommand, noteReceived, phonesOf, readAfter } from './commands';
+import { giveCommand, nextCommand, noteReceived, phonesOf, readAfter, stopperOf } from './commands';
 import { prepareSchema } from './database';
-import { saveOwner } from './people';
+import { saveOtherEmails, saveOwner } from './people';
 
 const CONTACT = '+5511900000002';
 const person = (name: string, phone: string) => ({ name, phone, whatsapp: null, email: 'a@example.com' });
@@ -43,7 +43,6 @@ describe('phonesOf', () => {
   it('keeps apart the two roles of a number that is one owner and the contact of another', () => {
     const rui = saveOwner(db, person('Rui', '+5511900000005'), person('Ana', '+5511900000001'), 1);
     addPhone('rui', rui, 40);
-    // A thief with Ana's phone gets the codes sent to her number.
     const asContact = { role: 'contact', phone: '+5511900000001' } as const;
     expect(phonesOf(db, owner).map(phone => phone.phoneId)).toEqual(['ana-new', 'ana-old']);
     expect(phonesOf(db, asContact).map(phone => phone.phoneId)).toEqual(['rui']);
@@ -78,15 +77,28 @@ describe('giveCommand', () => {
     ]);
   });
 
-  it('does not let an owner stop, because the password can be forced out of them', () => {
-    expect(() => giveCommand(db, owner, { phoneId: 'ana-new', command: 'stop' }, 100)).toThrow(refusal(403, 'Only the trusted contact can stop'));
-    expect(stored()).toEqual([]);
+  it('lets an owner stop only when confirmed, with or without a contact', () => {
+    for (const trusted of [person('Caio', CONTACT), null]) {
+      saveOwner(db, person('Ana', '+5511900000001'), trusted, 1);
+      db.exec('DELETE FROM commands');
+      expect(() => giveCommand(db, owner, { phoneId: 'ana-new', command: 'stop' }, 100)).toThrow(refusal(403, 'An owner stops with the password and an emailed code'));
+      expect(stored()).toEqual([]);
+      giveCommand(db, owner, { phoneId: 'ana-new', command: 'stop', isConfirmed: true }, 100);
+      expect(stored()).toMatchObject([{ phone_id: 'ana-new', command: 'stop', role: 'owner' }]);
+    }
   });
 
   it.each(['leo', 'none', ''])('refuses the phone %j, which is not theirs', phoneId => {
     for (const giver of [owner, contact]) expect(() => giveCommand(db, giver, { phoneId, command: 'stolen' }, 100)).toThrow(refusal(403, 'Phone is not one of this person'));
     expect(stored()).toEqual([]);
   });
+});
+
+it('lets an owner ask to stop only with an email that gets the code', () => {
+  const ask = () => stopperOf(db, owner.ownerId);
+  expect(ask()).toEqual({ phone: '+5511900000001', canStop: false });
+  saveOtherEmails(db, owner.ownerId, ['other@example.com']);
+  expect(ask()).toEqual({ phone: '+5511900000001', canStop: true });
 });
 
 describe('readAfter', () => {

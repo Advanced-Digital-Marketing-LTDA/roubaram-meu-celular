@@ -5,28 +5,33 @@
 
   let { data, form }: PageProps = $props();
 
+  type FormName = 'owner' | 'ownerCode' | 'contact' | 'stop';
+
   const problems = {
     number: 'Comece com + e o código do país, como +55 11 98765-4321.',
     password: 'O número ou a senha está errado.',
-    tooManyTries: 'Muitas senhas erradas. Espere 15 minutos, ou peça ao contato de confiança para avisar o roubo.',
+    stopPassword: 'A senha está errada.',
+    tooManyTries: 'Muitas senhas erradas. Espere 15 minutos. Se você tem outro e-mail ou um contato de confiança, use um código por e-mail ou peça ajuda ao contato.',
     tooSoon: 'Este número acabou de pedir um código. Espere 1 minuto para pedir outro.',
     tooManyCodes: 'Foram pedidos códigos demais. Espere 1 hora para pedir outro.',
-    notSent: 'O SMS não foi enviado. Peça o código de novo.',
-    unconfirmed: 'O serviço de SMS não confirmou o envio. Se o código não chegar em 1 minuto, peça outro.',
+    notSent: 'O e-mail não foi enviado. Peça o código de novo.',
+    unconfirmed: 'O serviço de e-mail não confirmou o envio. Se o código não chegar em 1 minuto, peça outro.',
     code: 'O código está errado ou venceu. Depois de 5 erros, peça outro código.',
     signedOut: 'O pedido não foi enviado. Entre de novo e aperte o botão outra vez.'
   };
   /** Ties a field to the problem shown for it. */
-  const wrongFor = (shownIn: 'owner' | 'contact', ...about: (keyof typeof problems)[]) =>
+  const wrongFor = (shownIn: FormName, ...about: (keyof typeof problems)[]) =>
     form?.form === shownIn && about.some(problem => problem === form.problem) ? ({ 'aria-invalid': true, 'aria-describedby': `${shownIn}-problem` } as const) : {};
   const commands = {
     stolen: 'Roubo avisado',
     stop: 'Parada pedida'
   };
+  /** The command each form gives. */
+  const commandOf: Partial<Record<string, string>> = { '?/stolen': 'stolen', '?/stop': 'stop', '?/ownerStop': 'stop' };
   const time = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' });
 
   const REFRESH_MS = 5000;
-  /** Longer than the relay waits for Twilio. */
+  /** Longer than the relay waits for the mail server. */
   const ANSWER_MS = 20_000;
 
   let signedIn = $derived(data.signedIn);
@@ -94,7 +99,7 @@
     wentThrough = () => {
       if (action.search === '?/signOut') return signedIn === null;
       const last = lastCommand();
-      return action.search === `?/${last?.command}` && last?.givenAt !== before;
+      return commandOf[action.search] === last?.command && last?.givenAt !== before;
     };
     const giveUp = (reason: unknown) => {
       console.error('The relay did not confirm:', reason);
@@ -125,8 +130,30 @@
   <meta name="robots" content="noindex, nofollow" />
 </svelte:head>
 
-{#snippet problem(shownIn: 'owner' | 'contact')}
+{#snippet problem(shownIn: FormName)}
   {#if form?.form === shownIn && form.problem}<p class="problem" id="{shownIn}-problem" role="alert">{problems[form.problem]}{#if form.errorId} Código do erro: <code>{form.errorId}</code>{/if}</p>{/if}
+{/snippet}
+
+{#snippet codeForms(shownIn: 'ownerCode' | 'contact', actions: { ask: string; enter: string }, promise: string)}
+  {#if form?.form === shownIn && form.codeId}
+    <form method="POST" action="?/{actions.enter}" {@attach enhanced}>
+      <p>Se {form.phone} {promise}.</p>
+      <input type="hidden" name="codeId" value={form.codeId} />
+      <input type="hidden" name="phone" value={form.phone} />
+      <label for="code">Código do e-mail</label>
+      <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" required {...wrongFor(shownIn, 'code')} />
+      {@render problem(shownIn)}
+      <button disabled={isSending}>Entrar</button>
+    </form>
+    <p><a href="/" data-sveltekit-reload>Pedir outro código</a></p>
+  {:else}
+    <form method="POST" action="?/{actions.ask}" {@attach enhanced}>
+      <label for="{shownIn}Phone">Seu telefone, com +55 e DDD</label>
+      <input id="{shownIn}Phone" name="phone" type="tel" autocomplete="tel" required value={form?.form === shownIn ? form.phone : ''} {...wrongFor(shownIn, 'number')} />
+      {@render problem(shownIn)}
+      <button disabled={isSending}>Receber o código por e-mail</button>
+    </form>
+  {/if}
 {/snippet}
 
 <main>
@@ -152,6 +179,27 @@
           <form method="POST" action="?/stop" {@attach enhanced}>
             <button disabled={isSending} aria-describedby="phone-{phoneId}" class="stop" name="phoneId" value={phoneId}>Parar</button>
           </form>
+        {:else if !signedIn.canStop}
+          <p>Só o contato de confiança pode pedir a parada.</p>
+        {:else if form?.form === 'stop' && form.phoneId === phoneId && form.codeId && !(command === 'stop' && Number(givenAt) >= Number(form.askedAt))}
+          <form method="POST" action="?/ownerStop" {@attach enhanced}>
+            <p>Para parar, digite sua senha e o código que mandamos para o seu outro e-mail.</p>
+            <input type="hidden" name="phoneId" value={phoneId} />
+            <input type="hidden" name="codeId" value={form.codeId} />
+            <input type="hidden" name="askedAt" value={form.askedAt} />
+            <label for="stopPassword">Senha</label>
+            <input id="stopPassword" name="password" type="password" autocomplete="off" required {...wrongFor('stop', 'stopPassword')} />
+            <label for="code">Código do e-mail</label>
+            <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" required {...wrongFor('stop', 'code')} />
+            {@render problem('stop')}
+            <button disabled={isSending} aria-describedby="phone-{phoneId}">Parar</button>
+          </form>
+          <p><a href="/" data-sveltekit-reload>Pedir outro código</a></p>
+        {:else}
+          <form method="POST" action="?/askStop" {@attach enhanced}>
+            {#if form?.phoneId === phoneId && !form.codeId}{@render problem('stop')}{/if}
+            <button disabled={isSending} aria-describedby="phone-{phoneId}" class="stop" name="phoneId" value={phoneId}>Parar com um código por e-mail</button>
+          </form>
         {/if}
       </section>
     {:else}
@@ -173,26 +221,12 @@
       </form>
     </section>
     <section>
+      <h2>O celular é meu e estou sem a senha</h2>
+      {@render codeForms('ownerCode', { ask: 'ownerCode', enter: 'ownerEnter' }, 'for de um dono com outro e-mail cadastrado, o código chega nele')}
+    </section>
+    <section>
       <h2>Sou o contato de confiança</h2>
-      {#if form?.codeId}
-        <form method="POST" action="?/contact" {@attach enhanced}>
-          <p>Se {form.phone} é de um contato de confiança, o código chega por SMS.</p>
-          <input type="hidden" name="codeId" value={form.codeId} />
-          <input type="hidden" name="phone" value={form.phone} />
-          <label for="code">Código do SMS</label>
-          <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" required {...wrongFor('contact', 'code')} />
-          {@render problem('contact')}
-          <button disabled={isSending}>Entrar</button>
-        </form>
-        <p><a href="/" data-sveltekit-reload>Pedir outro código</a></p>
-      {:else}
-        <form method="POST" action="?/code" {@attach enhanced}>
-          <label for="contactPhone">Seu telefone, com +55 e DDD</label>
-          <input id="contactPhone" name="phone" type="tel" autocomplete="tel" required value={form?.form === 'contact' ? form.phone : ''} {...wrongFor('contact', 'number')} />
-          {@render problem('contact')}
-          <button disabled={isSending}>Receber o código por SMS</button>
-        </form>
-      {/if}
+      {@render codeForms('contact', { ask: 'code', enter: 'contact' }, 'for de um contato de confiança, o código chega por e-mail')}
     </section>
   {/if}
 </main>

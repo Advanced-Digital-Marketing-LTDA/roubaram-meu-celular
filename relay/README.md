@@ -22,14 +22,14 @@ Only functionality, property and mutation tests:
 - `npm test` runs Vitest. Property tests use fast-check.
 - `npm run test:mutation` runs Stryker on every source file and fails below an 80% mutation score or if any mutant crashes or is ignored, because Stryker leaves those out of the score.
 - `node scripts/mutate-changed.mjs origin/main` runs Stryker on the source files changed since `origin/main`, and on the sources of changed tests. It fails if their combined mutation score is below 80%, if any mutant crashes or is ignored, or if a changed file is neither mutated nor covered by the E2E suite (`src/app.html` and `.svelte` files). Type declarations (`.d.ts`) and the gate's own entry scripts (`scripts/mutate-changed.mjs`, `scripts/scan-secrets.mjs`) are skipped. Run it from `relay/`. CI runs it on every pull request, from the base branch's copy of the script, `changed-files.mjs` and the Stryker configs, so a change to those files takes effect there once it is merged. `package.json`, the lockfile, the Vitest config and the full `npm run test:mutation` run come from the pull request itself.
-- `npm run test:e2e` runs Playwright against a running relay, on a desktop and a phone viewport. Set `APP_URL` to the relay, `EXPECTED_COMMIT` to the commit it was built from and `SETUP_KEY` to the relay's setup key. CI runs it against the production image. `e2e/start-relay.sh` starts that image with a stand-in for Twilio beside it, so the tests send no real SMS.
+- `npm run test:e2e` runs Playwright against a running relay, on a desktop and a phone viewport. Set `APP_URL` to the relay, `EXPECTED_COMMIT` to the commit it was built from and `SETUP_KEY` to the relay's setup key. CI runs it against the production image. `e2e/start-relay.sh` starts that image with a stand-in mail server beside it, so the tests send no real email.
 - `npm run scan:secrets` runs secretlint on every tracked file in the repo, relay and android. CI runs it on every pull request.
 
 No test may call 190.
 
 ## Pairing a phone
 
-Open `/parear`, type the setup key, and fill in the owner, a password for the owner and the trusted contact. The contact needs a different number from the owner's, because sign-in codes sent to the owner's would reach a thief. The page shows a QR code that pairs one phone and works for 10 minutes. A new code for the same owner replaces the earlier one. Sending the form again with the same owner phone number updates both people, sets the password again, signs the owner out everywhere and gives a code for another phone. The trusted contact changes only here, never from a phone, so a thief holding the phone cannot take over the alerts.
+Open `/parear`, type the setup key, and fill in the owner, the owner's emails that do not open on the phone, a password for the owner and the trusted contact. A contact needs a different number and email from the owner's, because codes sent to the owner's main email would reach a thief. An owner without a contact leaves those fields empty, and then needs at least one other email, so that somebody can always stop. The page shows a QR code that pairs one phone and works for 10 minutes. A new code for the same owner replaces the earlier one. Sending the form again with the same owner phone number updates both people and the other emails, removes a contact left empty, sets the password again, signs the owner and the contact out everywhere, ends the codes sent before and gives a code for another phone. The trusted contact changes only here, never from a phone, so a thief holding the phone cannot take over the alerts.
 
 The QR code holds `<ORIGIN>/parear#<code>`. The phone makes a P-256 key pair, keeps the private key, and sends:
 
@@ -46,21 +46,21 @@ The home page works from any phone. Whoever signs in sees each phone, its last c
 
 | Who | Signs in with | Can press |
 | --- | --- | --- |
-| Owner | Their number and the password from `/parear` | Foi roubado |
-| Trusted contact | Their number and a code sent by SMS | Foi roubado, Parar |
+| Owner | Their number, and the password from `/parear` or a code sent to their other emails | Foi roubado, and Parar with both the password and a new code |
+| Trusted contact | Their number and a code sent to their email | Foi roubado, Parar |
 
-An SMS to the owner would reach whoever holds the stolen phone, so the owner uses a password, and cannot stop: a thief could force it out of them.
+Whoever holds the stolen phone can read the owner's main email, so no code goes there. They could also force the password out of the owner, so an owner stops only with the password and a code sent to an email that is not on the phone. An owner without such an email signs in by password, and only their contact can stop. A contact of several owners opens the phones of all of them, so `/parear` refuses an email for that contact that differs from the one another owner gave. To change it, first save every other owner without the contact, which needs another email of theirs, and then add the contact again.
 
-- A code has 6 digits, works once within 10 minutes and allows 5 tries.
+- A code works only for what it was sent for: signing in as the contact, signing in as the owner, or stopping. It has 6 digits, works once within 10 minutes and allows 5 tries.
 - Limits count by phone number and by the network the visitor comes from, so a stranger on one other network uses up their own tries, not the owner's or the contact's. A network is one IPv4 address, or the first 64 bits of an IPv6 one. People behind the same address share its tries; switching between Wi-Fi and mobile data changes it. Someone with 10 networks can use up the 100 for a number, and then nobody can sign in with it for 15 minutes; 4 networks can use up its codes for an hour. The log names the limit that was reached.
 
   | | From one network, for one number | For one number in all | From one network in all |
   | --- | --- | --- | --- |
   | Wrong passwords in 15 minutes | 10 | 100 | 30 |
-  | Codes | 1 a minute, 5 an hour | 20 an hour | 30 an hour |
+  | Codes | 1 a minute of each kind, 5 an hour | 20 an hour | 30 an hour |
 
-- The page shows the same answer for a number it does not know. Only a contact's number waits for Twilio, so the time an answer takes, or a Twilio failure, can tell them apart.
-- When Twilio refuses an SMS, the contact can ask again at once. When Twilio does not answer within 10 seconds, the code stays valid and counts, because the SMS may still arrive. The relay does not follow an SMS after Twilio takes it; Twilio's own log shows whether it was delivered.
+- The page shows the same answer for a number it does not know. Only a number that gets a code waits for the mail server, so the time an answer takes, or a failure of that server, can tell them apart.
+- When the mail server refuses an email or cannot be reached, a new code can be asked for at once. When it does not confirm within 10 seconds, the code stays valid and counts, because the email may still arrive. When it refuses only some of the owner's other emails, the code goes to the rest and each refusal is logged. The relay does not follow an email after the server takes it.
 - While a phone has not received its command, the page asks `/phones.json` every 5 seconds. A lost connection leaves the buttons in place.
 - A sign-in lasts 12 hours. A contact replaced on `/parear` is out at once.
 
@@ -124,7 +124,7 @@ Fields the relay does not know, also in the media query, are stored with the rep
 
 ## Database
 
-Owners, their passwords (hashed), trusted contacts, pairing and sign-in codes (hashed), sessions (hashed), sign-in tries, phones, commands, request numbers, the timeline and its files are in SQLite, built into Node, in `relay.db` inside `DATA_DIR`. A request fails with a logged error if the folder is missing or the database comes from another version of the relay. Tries and sign-in codes hold the phone number and the network they came from. Those past their limit's time are deleted when the next one comes.
+Owners, their other emails and passwords (hashed), trusted contacts, pairing and sign-in codes (hashed), sessions (hashed), sign-in tries, phones, commands, request numbers, the timeline and its files are in SQLite, built into Node, in `relay.db` inside `DATA_DIR`. A request fails with a logged error if the folder is missing or the database comes from another version of the relay. A database of version 5 gets what version 6 adds when it is first opened; an earlier relay can then no longer open it. Tries and sign-in codes hold the phone number and the network they came from. Those past their limit's time are deleted when the next one comes.
 
 ## Error logging
 
@@ -147,19 +147,20 @@ Traffic that is not a valid HTTP request, or whose headers never finish arriving
 | `DATA_DIR` | Existing folder for the database. Coolify: `/data`, on persistent storage |
 | `ADDRESS_HEADER` | Header in which the proxy gives a visitor's address, for the limits on sign-in. Coolify: `x-forwarded-for`. SvelteKit reads the last address in it, so the proxy that visitors reach must be the only one in front. Without the variable or the header, `/parear` and every sign-in fail with a logged error |
 | `SETUP_KEY` | Key Andrew types on `/parear`, 32 characters or more |
-| `TWILIO_ACCOUNT_SID` | Twilio account SID for sign-in codes, and for SMS and voice alerts |
-| `TWILIO_AUTH_TOKEN` | Twilio auth token |
-| `TWILIO_FROM_NUMBER` | Twilio sending number in E.164 form |
+| `SMTP_HOST`, `SMTP_PORT` | Mail server that sends the codes. Any SMTP server works |
+| `SMTP_TLS` | `implicit` for a connection encrypted from the start, often port 465, or `starttls`, often port 587. The relay never sends without encryption, and checks the server's certificate |
+| `SMTP_USER`, `SMTP_PASSWORD` | Sign-in at the mail server |
+| `SMTP_FROM` | Address the email comes from |
 
 Andrew enters the provider values in Coolify as runtime variables. `.env.example` lists them with empty values.
 
 ## Docker and Coolify
 
-Coolify builds only this folder. In the Coolify application, set Base Directory `/relay`, the Dockerfile build pack, Dockerfile location `/Dockerfile`, port `3000`, and runtime `HOST=0.0.0.0`, `PORT=3000`, `ORIGIN`, `ADDRESS_HEADER=x-forwarded-for`, `DATA_DIR=/data`, `SETUP_KEY` and the three `TWILIO_` variables. `/parear` fails without them. Add persistent storage mounted at `/data`; without it, every deploy starts with an empty database. Turn on source commit availability in Advanced → Build. After the first deploy, try a wrong password on the home page and check that `network` in the table `password_tries` is your own public address.
+Coolify builds only this folder. In the Coolify application, set Base Directory `/relay`, the Dockerfile build pack, Dockerfile location `/Dockerfile`, port `3000`, and runtime `HOST=0.0.0.0`, `PORT=3000`, `ORIGIN`, `ADDRESS_HEADER=x-forwarded-for`, `DATA_DIR=/data`, `SETUP_KEY` and the six `SMTP_` variables. `/parear` fails without them. Add persistent storage mounted at `/data`; without it, every deploy starts with an empty database. Turn on source commit availability in Advanced → Build. After the first deploy, try a wrong password on the home page and check that `network` in the table `password_tries` is your own public address.
 
 ```sh
 docker build --build-arg SOURCE_COMMIT=local -t rmc-relay .
-docker run --rm -p 127.0.0.1:3000:3000 -e ORIGIN=http://localhost:3000 -e ADDRESS_HEADER=x-forwarded-for -e DATA_DIR=/data -e SETUP_KEY -e TWILIO_ACCOUNT_SID -e TWILIO_AUTH_TOKEN -e TWILIO_FROM_NUMBER -v rmc-data:/data rmc-relay
+docker run --rm -p 127.0.0.1:3000:3000 -e ORIGIN=http://localhost:3000 -e ADDRESS_HEADER=x-forwarded-for -e DATA_DIR=/data -e SETUP_KEY -e SMTP_HOST -e SMTP_PORT -e SMTP_TLS -e SMTP_USER -e SMTP_PASSWORD -e SMTP_FROM -v rmc-data:/data rmc-relay
 ```
 
 Without a proxy to send the header, this container shows its pages but refuses to pair phones and sign people in; `e2e/start-relay.sh` with the E2E suite tests those. Check the home page, a missing route returning 404, `/healthz` returning `ok`, and `/build.json` matching the deployed revision. The page blocks indexing.

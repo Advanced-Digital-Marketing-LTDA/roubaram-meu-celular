@@ -3,7 +3,7 @@ import { requestText } from '../src/lib/server/signatures.js';
 import { expect, fromNewAddress, test } from './fixtures.js';
 import { newNumber, ownerPassword, pairedPhone } from './parear.js';
 
-const FAKE_TWILIO = 'http://127.0.0.1:4331';
+const FAKE_SMTP = 'http://127.0.0.1:4331';
 
 type Phone = Awaited<ReturnType<typeof pairedPhone>>;
 
@@ -16,10 +16,13 @@ function askForCommand(request: APIRequestContext, { phoneId, signText }: Phone,
 const button = (page: Page, action: string) => page.locator(`form[action="?/${action}"] button`);
 const status = (page: Page) => page.locator('[data-command]');
 
-async function askForCode(page: Page, phone: string) {
+const emailTo = (request: APIRequestContext, to: string) => request.get(FAKE_SMTP, { params: { to } });
+const codeSentTo = async (request: APIRequestContext, to: string) => String(/\d{6}/.exec(await (await emailTo(request, to)).text()));
+
+async function askForCode(page: Page, phone: string, who: 'contact' | 'ownerCode' = 'contact') {
   await page.goto('/', { waitUntil: 'networkidle' });
-  await page.locator('#contactPhone').fill(phone);
-  await button(page, 'code').click();
+  await page.locator(`#${who}Phone`).fill(phone);
+  await button(page, who === 'contact' ? 'code' : 'ownerCode').click();
   await expect(page.locator('#code')).toBeVisible();
 }
 
@@ -41,14 +44,12 @@ async function signedInOwner(page: Page, request: APIRequestContext) {
   return phone;
 }
 
-test('only the contact gets an SMS, signs in with it, and starts and stops stolen mode on a waiting phone', async ({ page, request }) => {
-  const number = newNumber();
-  await askForCode(page, number);
-  expect((await request.get(FAKE_TWILIO, { params: { to: number } })).status()).toBe(404);
+test('only the contact gets an email, signs in with it, and starts and stops stolen mode on a waiting phone', async ({ page, request }) => {
   const phone = await pairedPhone(page, request);
+  await askForCode(page, phone.ownerPhone);
+  for (const address of [phone.ownerEmail, phone.ownerOtherEmails, phone.contactEmail]) expect((await emailTo(request, address)).status()).toBe(404);
   await askForCode(page, phone.contactPhone);
-  const message = await (await request.get(FAKE_TWILIO, { params: { to: phone.contactPhone } })).text();
-  await page.locator('#code').fill(String(/\d{6}/.exec(message)));
+  await page.locator('#code').fill(await codeSentTo(request, phone.contactEmail));
   await button(page, 'contact').click();
   await expect(page.locator(`[data-phone="${phone.phoneId}"]`)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -78,7 +79,36 @@ test('only the contact gets an SMS, signs in with it, and starts and stops stole
   await expect(page.locator('[data-phone]')).toHaveCount(0);
 });
 
-test('the owner signs in by password from any phone, and can only say it was stolen', async ({ page, request }) => {
+test.describe('a wrong password for a stop', () => {
+  test.use({ allowedResponses: [{ path: '/', status: 403 }] });
+
+  test('an owner without a contact signs in with a code from their other email, and stops with the password and another code', async ({ page, request }) => {
+    const phone = await pairedPhone(page, request, { contactName: '', contactPhone: '', contactWhatsapp: '', contactEmail: '' });
+    await askForCode(page, phone.ownerPhone, 'ownerCode');
+    await page.locator('#code').fill(await codeSentTo(request, phone.ownerOtherEmails));
+    await button(page, 'ownerEnter').click();
+    await button(page, 'stolen').click();
+    await expect(status(page)).toHaveAttribute('data-command', 'stolen');
+    await button(page, 'askStop').click();
+    await expect(page.locator('#stopPassword')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    const code = await codeSentTo(request, phone.ownerOtherEmails);
+    const stopWith = async (password: string) => {
+      await page.locator('#stopPassword').fill(password);
+      await page.locator('#code').fill(code);
+      await button(page, 'ownerStop').click();
+    };
+    await stopWith('outra senha');
+    await expect(page.locator('#stopPassword')).toHaveAccessibleDescription(/\w/);
+    await stopWith(ownerPassword);
+    await expect(status(page)).toHaveAttribute('data-command', 'stop');
+    await expect(page.locator('#stopPassword')).toHaveCount(0);
+    expect((await emailTo(request, phone.ownerEmail)).status()).toBe(404);
+    expect(await (await askForCommand(request, phone, 1, 0)).json()).toMatchObject({ command: 'stop' });
+  });
+});
+
+test('the owner signs in by password from any phone, and cannot stop at once', async ({ page, request }) => {
   const phone = await signedInOwner(page, request);
   await expect(button(page, 'stop')).toHaveCount(0);
   await expect(button(page, 'stolen')).toHaveAccessibleDescription(/\w/);

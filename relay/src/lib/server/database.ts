@@ -2,8 +2,8 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { dataDir } from './settings.js';
 
-const SCHEMA_VERSION = 5;
-const SCHEMA = `
+const SCHEMA_VERSION = 6;
+const VERSION_5 = `
   CREATE TABLE owners (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -83,6 +83,15 @@ const SCHEMA = `
     given_at INTEGER NOT NULL,
     received_at INTEGER
   ) STRICT;
+`;
+/** What version 6 adds: the emails an owner's codes go to, and what each code is for. Earlier codes were all for contacts. */
+const ADDED_IN_6 = `
+  CREATE TABLE owner_other_emails (
+    owner_id TEXT NOT NULL REFERENCES owners (id),
+    email TEXT NOT NULL,
+    PRIMARY KEY (owner_id, email)
+  ) STRICT, WITHOUT ROWID;
+  ALTER TABLE sign_in_codes ADD COLUMN purpose TEXT NOT NULL DEFAULT 'contact' CHECK (purpose IN ('contact', 'owner', 'stop'));
   PRAGMA user_version = ${SCHEMA_VERSION};
 `;
 
@@ -100,11 +109,12 @@ export function inTransaction<T>(db: DatabaseSync, work: () => T): T {
   }
 }
 
-/** Creates the tables in a new database, and refuses one another version of the relay wrote. */
+/** Creates the tables in a new database, adds what is missing to one of version 5, and refuses one of any other version. */
 export function prepareSchema(db: DatabaseSync): void {
   inTransaction(db, () => {
     const { user_version: version } = db.prepare('PRAGMA user_version').get() as { user_version: number };
-    if (version === 0) db.exec(SCHEMA);
+    if (version === 0) db.exec(VERSION_5);
+    if (version === 0 || version === 5) db.exec(ADDED_IN_6);
     else if (version !== SCHEMA_VERSION) throw new Error(`The database is version ${version}; this relay reads version ${SCHEMA_VERSION}`);
   });
 }
