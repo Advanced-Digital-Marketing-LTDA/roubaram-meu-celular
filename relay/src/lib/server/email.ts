@@ -21,6 +21,8 @@ type MailError = { code?: string; originalCode?: string; responseCode?: number; 
 const MIN_REFUSAL = 400;
 /** What goes wrong before the relay could hand over an email: no such server, nothing listening, no encryption or no sign-in. */
 const BEFORE_SENDING = ['EDNS', 'ECONNREFUSED', 'ETLS', 'EAUTH'];
+/** What Node's codes for a certificate it does not trust have in common, such as CERT_HAS_EXPIRED. */
+const BAD_CERTIFICATE = /CERT|SIGNATURE/;
 
 /** The same error in words that hold no address. */
 function withoutAddress(error: unknown): Error {
@@ -30,7 +32,8 @@ function withoutAddress(error: unknown): Error {
     return new EmailNotSent(`The mail server refused the email at ${command} with status ${statuses.join(', ')}`, { cause: error });
   }
   const reason = [code, originalCode].filter(Boolean).join(' ');
-  if (BEFORE_SENDING.some(known => known === code || known === originalCode)) return new EmailNotSent(`The email was not sent: ${reason}`, { cause: error });
+  const isBeforeSending = BEFORE_SENDING.some(known => known === code || known === originalCode) || BAD_CERTIFICATE.test(reason);
+  if (isBeforeSending) return new EmailNotSent(`The email was not sent: ${reason}`, { cause: error });
   return new Error(`The mail server did not confirm the email: ${reason}`, { cause: error });
 }
 

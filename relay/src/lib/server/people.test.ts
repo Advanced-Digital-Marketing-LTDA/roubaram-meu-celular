@@ -55,15 +55,17 @@ describe('parsePerson', () => {
 });
 
 const address = fc.tuple(fc.stringMatching(/^[a-z]{1,8}$/), fc.stringMatching(/^[a-z]{1,8}$/)).map(([name, host]) => `${name}@${host}.com`);
-const shouted = fc.tuple(address, fc.boolean()).map(([email, isLoud]) => (isLoud ? email.toUpperCase() : email));
+// Few names, so that the same mailbox often comes up more than once.
+const typedEmail = fc.tuple(fc.constantFrom(...'abcdefgh'), fc.constantFrom('', '+x', '+y')).chain(([name, tag]) => fc.constantFrom(`${name}${tag}@example.com`, `${name}${tag}@example.com`.toUpperCase()));
 
 describe('parseOtherEmails', () => {
   it('keeps each mailbox once, whatever the spaces, empty places and capital letters, and takes at most 5', async () => {
-    await fc.assert(fc.property(fc.array(shouted, { maxLength: 8 }), fc.constantFrom(',', ' , ', ',,', ',\n'), (emails, comma) => {
-      const mailboxes = new Set(emails.map(email => email.toLowerCase()));
+    await fc.assert(fc.property(fc.array(typedEmail, { maxLength: 8 }), fc.constantFrom(',', ' , ', ',,', ',\n'), (emails, comma) => {
+      const nameOf = (email: string) => email.charAt(0).toLowerCase();
+      const mailboxes = new Set(emails.map(nameOf));
       const read = parseOtherEmails({ typed: emails.join(comma), mainEmail: 'main@example.com.br' });
       if (mailboxes.size > 5) expect(read).toBeNull();
-      else expect(read?.map(email => email.toLowerCase())).toEqual([...mailboxes]);
+      else expect(read?.map(nameOf)).toEqual([...mailboxes]);
     }));
   });
 

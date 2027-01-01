@@ -125,7 +125,7 @@ it('sends no email to a server that offers no sign-in', async () => {
 it('sends neither password nor email to a server that offers no encryption or whose certificate is not trusted', async () => {
   const attempt = (options: Parameters<typeof withServer>[0]) =>
     withServer(options, async ({ received, inTheClear }) => {
-      await expect(sendEmail({ to: ['a@example.com'], subject: 'x', text: 'x' })).rejects.toThrow('mail');
+      await expect(sendEmail({ to: ['a@example.com'], subject: 'x', text: 'x' })).rejects.toThrow(EmailNotSent);
       expect(received).toEqual([]);
       expect(inTheClear.filter(line => /^(AUTH|MAIL|RCPT|DATA)/.test(line))).toEqual([]);
     });
