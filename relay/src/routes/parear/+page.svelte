@@ -6,7 +6,7 @@
   const wrongPassword = $derived(refused?.invalid.includes('ownerPassword'));
   const people = [
     { who: 'owner', title: 'Dono do celular' },
-    { who: 'contact', title: 'Contato de confiança' }
+    { who: 'contact', title: 'Contato de confiança, se tiver' }
   ] as const;
   const fields = [
     { field: 'Name', label: 'Nome', type: 'text', required: true, hint: 'Escreva o nome, com até 100 letras.' },
@@ -14,14 +14,19 @@
     { field: 'Whatsapp', label: 'WhatsApp, se for outro número', type: 'tel', required: false, hint: 'Comece com + e o código do país, como +55 11 98765-4321.' },
     { field: 'Email', label: 'E-mail', type: 'email', required: true, hint: 'Confira o e-mail.' }
   ] as const;
+  const unlikeOwner: Partial<Record<string, string>> = {
+    contactPhone: ' Use um número diferente do número do dono.',
+    contactEmail: ' Use um e-mail diferente do e-mail do dono.'
+  };
+  const wrongOtherEmails = $derived(refused?.invalid.includes('ownerOtherEmails'));
   const inputs = $derived(
     people.map(({ who, title }) => ({
       who,
       title,
       rows: fields.map(({ field, ...row }) => {
         const name = `${who}${field}` as const;
-        const hint = name === 'contactPhone' ? `${row.hint} Use um número diferente do número do dono.` : row.hint;
-        return { ...row, hint, name, value: refused?.values[name], wrong: refused?.invalid.includes(name) };
+        const hint = `${row.hint}${unlikeOwner[name] ?? ''}`;
+        return { ...row, hint, required: row.required && who === 'owner', name, value: refused?.values[name], wrong: refused?.invalid.includes(name) };
       })
     }))
   );
@@ -50,15 +55,19 @@
       {#each inputs as { who, title, rows } (who)}
         <fieldset>
           <legend>{title}</legend>
+          {#if who === 'contact'}<p class="note">Deixe tudo em branco se o dono não tiver um contato.</p>{/if}
           {#each rows as { name, label, type, required, hint, value, wrong } (name)}
             <label for={name}>{label}</label>
             <input id={name} {name} {type} {required} {value} autocomplete="off" aria-invalid={wrong} aria-describedby={wrong ? `${name}-hint` : undefined} />
             {#if wrong}<p class="hint" id="{name}-hint" role="alert">{hint}</p>{/if}
           {/each}
           {#if who === 'owner'}
+            <label for="ownerOtherEmails">E-mails que não abrem neste celular</label>
+            <input id="ownerOtherEmails" name="ownerOtherEmails" type="email" multiple autocomplete="off" value={refused?.values.ownerOtherEmails} aria-invalid={wrongOtherEmails} aria-describedby="ownerOtherEmails-hint" />
+            <p class={wrongOtherEmails ? 'hint' : 'note'} id="ownerOtherEmails-hint" role={wrongOtherEmails ? 'alert' : undefined}>Até 5, separados por vírgula, e nenhum igual ao e-mail acima. Os códigos do dono vão para eles. Sem eles, o dono só entra com a senha e não pode parar o modo roubado pela página. Quem não tem contato de confiança precisa de pelo menos um.</p>
             <label for="ownerPassword">Senha para avisar o roubo</label>
             <input id="ownerPassword" name="ownerPassword" type="password" autocomplete="off" required minlength="8" maxlength="100" aria-invalid={wrongPassword} aria-describedby="ownerPassword-hint" />
-            <p class={wrongPassword ? 'hint' : 'note'} id="ownerPassword-hint" role={wrongPassword ? 'alert' : undefined}>Use de 8 a 100 letras, números ou sinais. Com ela, o dono avisa o roubo de qualquer celular.</p>
+            <p class={wrongPassword ? 'hint' : 'note'} id="ownerPassword-hint" role={wrongPassword ? 'alert' : undefined}>Use de 8 a 100 letras, números ou sinais. Com ela, o dono avisa o roubo de qualquer celular. Para parar, ele usa a senha e um código por e-mail.</p>
           {/if}
         </fieldset>
       {/each}

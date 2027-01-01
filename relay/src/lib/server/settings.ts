@@ -1,4 +1,5 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
+import { isEmail } from './people.js';
 
 const MIN_SETUP_KEY_LENGTH = 32;
 const digest = (text: string) => createHash('sha256').update(text).digest();
@@ -33,5 +34,16 @@ function required(name: string): string {
 /** The header that gives a visitor's address. Without it every visitor behind the proxy would share the limits on guessing. */
 export const addressHeader = () => required('ADDRESS_HEADER');
 
-/** The Twilio account that sends the relay's SMS. */
-export const twilio = () => ({ accountSid: required('TWILIO_ACCOUNT_SID'), authToken: required('TWILIO_AUTH_TOKEN'), from: required('TWILIO_FROM_NUMBER') });
+const TLS_MODES = ['implicit', 'starttls'] as const;
+
+/** The mail server that sends the relay's email. There is no mode without encryption, because the codes sign people in. */
+export function smtp() {
+  const port = Number(required('SMTP_PORT'));
+  if (!Number.isInteger(port) || port < 1 || port > 65_535) throw new Error('SMTP_PORT must be a port number');
+  const mode = required('SMTP_TLS');
+  const tls = TLS_MODES.find(known => known === mode);
+  if (tls === undefined) throw new Error(`SMTP_TLS must be ${TLS_MODES.join(' or ')}`);
+  const from = required('SMTP_FROM');
+  if (!isEmail(from)) throw new Error('SMTP_FROM must be an email address');
+  return { host: required('SMTP_HOST'), port, tls, user: required('SMTP_USER'), password: required('SMTP_PASSWORD'), from };
+}

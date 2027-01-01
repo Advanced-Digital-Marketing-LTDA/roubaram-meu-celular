@@ -1,9 +1,9 @@
 import { DatabaseSync } from 'node:sqlite';
 import * as fc from 'fast-check';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { contactWith, dropCode, newCode, type NewCode } from './codes';
+import { dropCode, newCode, personWithCode, takeCode, type NewCode, type Purpose } from './codes';
 import { prepareSchema } from './database';
-import { saveOwner } from './people';
+import { saveOtherEmails, saveOwner } from './people';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -21,8 +21,9 @@ beforeEach(() => {
 // Node crashes when a test worker stops with a database open.
 afterEach(() => db.close());
 
-const ask = (phone: string, now: number, network = '203.0.113.7') => newCode(db, phone, { network, now });
-const made = (phone: string, now: number) => ask(phone, now) as NewCode & { code: string };
+const ask = (phone: string, now: number, network = '203.0.113.7') => newCode(db, { phone, purpose: 'contact' }, { network, now });
+const made = (phone: string, now: number) => ask(phone, now) as NewCode;
+const contactWith = (from: DatabaseSync, id: string, code: string, now: number) => personWithCode(from, { id, code, role: 'contact' }, now);
 const isGiven = (answer: ReturnType<typeof ask>) => 'code' in answer;
 const wrongFor = (code: string) => (code === '000000' ? '000001' : '000000');
 
@@ -33,8 +34,56 @@ it('signs a contact in once', () => {
   expect(contactWith(db, id, code, START)).toBeNull();
 });
 
-it('has no code to send to a number that is no contact', () => {
-  expect(ask(OWNER, START)).toEqual({ id: expect.any(String), code: null });
+const emails = fc.uniqueArray(fc.nat().map(number => `box${number}@example.com`), { minLength: 1, maxLength: 5 });
+const PURPOSES: Purpose[] = ['contact', 'owner', 'stop'];
+
+it('sends an owner code to every other email, never the main one, and a contact code only to the contact', () => {
+  fc.assert(fc.property(emails, emails, (others, [contactEmail]) => {
+    db.exec('DELETE FROM sign_in_codes');
+    const ownerId = saveOwner(db, person(OWNER), { ...person(CONTACT), email: contactEmail }, 1);
+    saveOtherEmails(db, ownerId, others);
+    const sentTo = (phone: string, purpose: Purpose) => (newCode(db, { phone, purpose }, { network: '203.0.113.7', now: START }) as NewCode).to;
+    for (const purpose of ['owner', 'stop'] as const) {
+      expect(new Set(sentTo(OWNER, purpose))).toEqual(new Set(others));
+      expect(sentTo(CONTACT, purpose)).toEqual([]);
+    }
+    expect(sentTo(CONTACT, 'contact')).toEqual([contactEmail]);
+    expect(sentTo(OWNER, 'contact')).toEqual([]);
+  }));
+});
+
+it("sends a contact's code to the email saved last, whichever owner it was saved for", () => {
+  fc.assert(fc.property(fc.uniqueArray(fc.integer({ min: 2, max: 1_000_000 }), { minLength: 2, maxLength: 5 }), times => {
+    db.exec('DELETE FROM sign_in_codes');
+    times.forEach((time, index) => saveOwner(db, person(`+55118000000${index}0`), { ...person(CONTACT), email: `saved${time}@example.com` }, time));
+    expect(made(CONTACT, START).to).toEqual([`saved${Math.max(...times)}@example.com`]);
+    db.exec('DELETE FROM contacts');
+  }));
+});
+
+it('takes a code only for what it was sent for, and no longer once the people are saved again', () => {
+  fc.assert(fc.property(fc.constantFrom(...PURPOSES), fc.constantFrom(...PURPOSES), fc.boolean(), (purpose, used, isSavedAgain) => {
+    db.exec('DELETE FROM sign_in_codes');
+    const phone = purpose === 'contact' ? CONTACT : OWNER;
+    const { id, code } = newCode(db, { phone, purpose }, { network: '203.0.113.7', now: START }) as NewCode;
+    if (isSavedAgain) saveOwner(db, person(OWNER), person(CONTACT), 2);
+    expect(takeCode(db, { id, code, purpose: used }, START)).toBe(used === purpose && !isSavedAgain ? phone : null);
+  }));
+});
+
+it('signs an owner in with their own code, and nobody in with the code of a number that has no owner', () => {
+  const ownerId = saveOwner(db, person(OWNER), null, 1);
+  for (const [phone, expected] of [[OWNER, { role: 'owner', ownerId }], ['+5511900000009', null]] as const) {
+    const { id, code } = newCode(db, { phone, purpose: 'owner' }, { network: '203.0.113.7', now: START }) as NewCode;
+    expect(personWithCode(db, { id, code: wrongFor(code), role: 'owner' }, START)).toBeNull();
+    expect(personWithCode(db, { id, code, role: 'owner' }, START)).toEqual(expected);
+  }
+});
+
+it('lets an owner who just signed in with a code ask for one to stop, but not for two alike', () => {
+  const askFor = (purpose: Purpose) => newCode(db, { phone: OWNER, purpose }, { network: '203.0.113.7', now: START });
+  for (const purpose of PURPOSES) expect(isGiven(askFor(purpose))).toBe(true);
+  for (const purpose of PURPOSES) expect(askFor(purpose)).toEqual({ tooMany: 'in a minute' });
 });
 
 it('gives every code 6 digits', () => {

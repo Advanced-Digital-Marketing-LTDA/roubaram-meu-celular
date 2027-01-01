@@ -84,10 +84,10 @@ jobs:
         if: always()
         run: |
           docker logs rmc-relay || true
-          docker logs fake-twilio || true
+          docker logs fake-smtp || true
       - name: Stop container
         if: always()
-        run: docker rm -f rmc-relay fake-twilio || true
+        run: docker rm -f rmc-relay fake-smtp || true
 
   mutation:
     needs: [test, audit]

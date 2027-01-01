@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import * as fc from 'fast-check';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import { prepareSchema } from './database';
-import { parsePerson, saveOwner } from './people';
+import { isSameEmail, parseOtherEmails, parsePerson, saveOtherEmails, saveOwner } from './people';
 
 const owner = { name: 'Ana', phone: '+5511900000001', whatsapp: null, email: 'ana@example.com' };
 const contact = { name: 'Caio', phone: '+5511900000002', whatsapp: '+5511900000003', email: 'caio@example.com' };
@@ -54,6 +54,31 @@ describe('parsePerson', () => {
   });
 });
 
+const address = fc.tuple(fc.stringMatching(/^[a-z]{1,8}$/), fc.stringMatching(/^[a-z]{1,8}$/)).map(([name, host]) => `${name}@${host}.com`);
+const shouted = fc.tuple(address, fc.boolean()).map(([email, isLoud]) => (isLoud ? email.toUpperCase() : email));
+
+describe('parseOtherEmails', () => {
+  it('keeps each mailbox once, whatever the spaces, empty places and capital letters, and takes at most 5', () => {
+    fc.assert(fc.property(fc.array(shouted, { maxLength: 8 }), fc.constantFrom(',', ' , ', ',,', ',\n'), (emails, comma) => {
+      const mailboxes = new Set(emails.map(email => email.toLowerCase()));
+      const read = parseOtherEmails(emails.join(comma), 'main@example.com.br');
+      if (mailboxes.size > 5) expect(read).toBeNull();
+      else expect(read?.map(email => email.toLowerCase())).toEqual([...mailboxes]);
+    }));
+  });
+
+  it('refuses the whole list when one is the main email or no email at all', () => {
+    fc.assert(fc.property(fc.uniqueArray(address, { maxLength: 3 }), address, fc.constantFrom('same', 'loud', 'text'), fc.nat(3), (emails, main, kind, place) => {
+      const wrong = { same: main, loud: main.toUpperCase(), text: 'ana' }[kind];
+      expect(parseOtherEmails(emails.toSpliced(place, 0, wrong).join(','), ` ${main} `)).toBeNull();
+    }));
+  });
+});
+
+it('takes two addresses as one mailbox only if they differ in nothing but capital letters', () => {
+  fc.assert(fc.property(shouted, shouted, (one, other) => isSameEmail(one, other) === (one.toLowerCase() === other.toLowerCase()) && isSameEmail(one, one.toUpperCase())));
+});
+
 const rows = (db: DatabaseSync, table: string) => db.prepare(`SELECT * FROM ${table}`).all().map(row => ({ ...row }));
 
 describe('saving people', () => {
@@ -90,5 +115,28 @@ describe('saving people', () => {
     const next = { name: 'Bia', phone: '+5511900000007', whatsapp: '+5511900000006', email: 'bia@example.com' };
     saveOwner(db, { ...owner, phone: '+5511900000008' }, next, 3000);
     expect(rows(db, 'contacts')).toEqual(expect.arrayContaining([{ owner_id: first, ...contact, updated_at: 1000 }, { owner_id: second, ...next, updated_at: 3000 }]));
+  });
+
+  it('removes the contact of only the owner who is saved without one', () => {
+    const db = memoryDatabase();
+    saveOwner(db, owner, contact, 1000);
+    const other = saveOwner(db, { ...owner, phone: '+5511900000008' }, contact, 1000);
+    saveOwner(db, owner, null, 2000);
+    expect(rows(db, 'contacts')).toEqual([{ owner_id: other, ...contact, updated_at: 1000 }]);
+  });
+
+  it("replaces one owner's other emails and nobody else's", () => {
+    const db = memoryDatabase();
+    const ids = [owner.phone, '+5511900000008'].map(phone => saveOwner(db, { ...owner, phone }, null, 1000));
+    const stored = (id: string) => new Set(db.prepare('SELECT email FROM owner_other_emails WHERE owner_id = ?').all(id).map(row => row.email));
+    const lists = fc.uniqueArray(address, { maxLength: 5 });
+    fc.assert(fc.property(lists, lists, lists, (first, second, others) => {
+      saveOtherEmails(db, ids[1], others);
+      for (const emails of [first, second]) {
+        saveOtherEmails(db, ids[0], emails);
+        expect(stored(ids[0])).toEqual(new Set(emails));
+      }
+      expect(stored(ids[1])).toEqual(new Set(others));
+    }));
   });
 });

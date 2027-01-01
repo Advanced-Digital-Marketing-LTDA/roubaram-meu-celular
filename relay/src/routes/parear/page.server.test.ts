@@ -12,9 +12,10 @@ import { actions } from './+page.server';
 const KEY = 'k'.repeat(32);
 const typed = {
   setupKey: KEY, ownerPassword: 'segredo longo',
-  ownerName: 'Ana', ownerPhone: '+5511900000001', ownerWhatsapp: '', ownerEmail: 'ana@example.com',
+  ownerName: 'Ana', ownerPhone: '+5511900000001', ownerWhatsapp: '', ownerEmail: 'ana@example.com', ownerOtherEmails: 'ana2@example.com',
   contactName: 'Caio', contactPhone: '+5511900000002', contactWhatsapp: '+5511900000003', contactEmail: 'caio@example.com'
 };
+const noContact = { contactName: ' ', contactPhone: '', contactWhatsapp: '', contactEmail: '' };
 const dir = mkdtempSync(join(tmpdir(), 'rmc-'));
 let write: ReturnType<typeof vi.spyOn>;
 
@@ -23,9 +24,12 @@ beforeAll(() => {
   vi.stubEnv('SETUP_KEY', KEY);
   vi.stubEnv('ORIGIN', 'https://relay.example');
   vi.stubEnv('ADDRESS_HEADER', 'x-forwarded-for');
-  vi.stubEnv('TWILIO_ACCOUNT_SID', 'account');
-  vi.stubEnv('TWILIO_AUTH_TOKEN', 'token');
-  vi.stubEnv('TWILIO_FROM_NUMBER', '+15550000000');
+  vi.stubEnv('SMTP_HOST', 'mail.example.com');
+  vi.stubEnv('SMTP_PORT', '465');
+  vi.stubEnv('SMTP_TLS', 'implicit');
+  vi.stubEnv('SMTP_USER', 'user');
+  vi.stubEnv('SMTP_PASSWORD', 'password');
+  vi.stubEnv('SMTP_FROM', 'relay@example.com');
 });
 beforeEach(() => { write = vi.spyOn(process.stderr, 'write').mockReturnValue(true); });
 afterEach(() => vi.restoreAllMocks());
@@ -59,7 +63,7 @@ it.each([
   ['ORIGIN', 'https://relay.example'],
   // Found here, not when someone signs in during a theft.
   ['ADDRESS_HEADER', 'x-forwarded-for'],
-  ['TWILIO_AUTH_TOKEN', 'token']
+  ['SMTP_PASSWORD', 'password']
 ])('stores nothing when %s is missing', async (name, value) => {
   vi.stubEnv(name, undefined);
   try {
@@ -92,6 +96,24 @@ it('refuses a contact with the number of the owner, whose sign-in codes a thief 
   expect(rows('owners')).toEqual([]);
 });
 
+it('refuses a contact with the main email of the owner, whose codes a thief would get', async () => {
+  for (const contactEmail of [typed.ownerEmail, typed.ownerEmail.toUpperCase()]) expect(await submit({ ...typed, contactEmail })).toMatchObject({ status: 400, data: { invalid: ['contactEmail'] } });
+  expect(rows('owners')).toEqual([]);
+});
+
+it('needs somebody who can stop: a contact, or an owner with another email', async () => {
+  expect(await submit({ ...typed, ...noContact, ownerOtherEmails: '' })).toMatchObject({ status: 400, data: { invalid: ['ownerOtherEmails'] } });
+  expect(await submit({ ...typed, ownerOtherEmails: typed.ownerEmail })).toMatchObject({ status: 400, data: { invalid: ['ownerOtherEmails'], values: { ownerOtherEmails: typed.ownerEmail } } });
+  expect(rows('owners')).toEqual([]);
+});
+
+it.each(['contactName', 'contactPhone', 'contactWhatsapp', 'contactEmail'] as const)('refuses a contact of whom only %s is filled in', async field => {
+  const result = await submit({ ...typed, ...noContact, [field]: typed[field] });
+  expect(result).toMatchObject({ status: 400 });
+  expect((result as { data: { invalid: string[] } }).data.invalid).not.toContain(field);
+  expect(rows('owners')).toEqual([]);
+});
+
 it.each(['ownerPhone', 'contactPhone', 'ownerWhatsapp', 'contactWhatsapp', 'ownerPassword'])('refuses a form where only %s is wrong', async field => {
   expect(await submit({ ...typed, [field]: '1234' })).toMatchObject({ status: 400, data: { invalid: [field] } });
   expect(rows('owners')).toEqual([]);
@@ -116,6 +138,14 @@ it('stores both people and gives a QR code that opens this relay with the new co
   expect(JSON.stringify(result)).not.toContain('segredo');
   expect(await ownerWith(database(), { phone: '+5511900000001', password: 'segredo longo' }, { network: '203.0.113.7', now: Date.now() })).toEqual({ role: 'owner', ownerId: owner.id });
   expect(logs()).toEqual([]);
+});
+
+it('stores an owner without a contact, and one without another email, and gives both a QR code', async () => {
+  const stored = () => [rows('contacts').length, rows('owner_other_emails').map(row => row.email)];
+  for (const [change, expected] of [[noContact, [0, ['ana2@example.com']]], [{ ownerOtherEmails: '' }, [1, []]], [{}, [1, ['ana2@example.com']]]] as const) {
+    expect(await submit({ ...typed, ...change })).toHaveProperty('qr');
+    expect(stored()).toEqual(expected);
+  }
 });
 
 it('keeps nothing when the code cannot be stored, neither a new owner nor a new password', async () => {

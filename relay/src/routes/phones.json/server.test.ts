@@ -22,5 +22,5 @@ it('gives whoever is signed in their phones, and nobody else', async () => {
   const answers = await Promise.all([tokens.owner, tokens.contact, 'other', undefined].map(ask));
   for (const answer of answers) expect(answer.headers.get('cache-control')).toBe('private, no-store');
   const phones = [expect.objectContaining({ phoneId: 'p1' })];
-  expect(await Promise.all(answers.map(answer => answer.json()))).toEqual([{ signedIn: { role: 'owner', phones } }, { signedIn: { role: 'contact', phones } }, { signedIn: null }, { signedIn: null }]);
+  expect(await Promise.all(answers.map(answer => answer.json()))).toEqual([{ signedIn: { role: 'owner', canStop: false, phones } }, { signedIn: { role: 'contact', canStop: true, phones } }, { signedIn: null }, { signedIn: null }]);
 });

@@ -52,6 +52,20 @@ describe('openDatabase', () => {
     expect(close).toHaveBeenCalledOnce();
   });
 
+  it('adds what is new to a database of version 5, and keeps what it holds', () => {
+    const old = open();
+    const before = old.prepare('SELECT name, sql FROM sqlite_schema ORDER BY name').all();
+    addOwner(old, 'one');
+    old.exec(`INSERT INTO sign_in_codes (id, phone, network, code_hash, sent_at, tries_left) VALUES ('c', '1', 'n', 'h', 1, 5);
+      DROP TABLE owner_other_emails; ALTER TABLE sign_in_codes DROP COLUMN purpose; PRAGMA user_version = 5`);
+    old.close();
+    for (const db of [open(), open()]) {
+      expect(owners(db)).toEqual(['one']);
+      expect(db.prepare('SELECT id, purpose FROM sign_in_codes').all().map(row => ({ ...row }))).toEqual([{ id: 'c', purpose: 'contact' }]);
+      expect(db.prepare('SELECT name, sql FROM sqlite_schema ORDER BY name').all()).toEqual(before);
+    }
+  });
+
   it('fails when the folder does not exist', () => {
     expect(() => openDatabase(join(dir, 'missing'))).toThrow('unable to open');
   });

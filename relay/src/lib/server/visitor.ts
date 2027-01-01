@@ -1,5 +1,5 @@
 import type { Cookies } from '@sveltejs/kit';
-import { phonesOf } from './commands.js';
+import { phonesOf, stopperOf } from './commands.js';
 import { database } from './database.js';
 import { personWith, type Person } from './sessions.js';
 
@@ -13,5 +13,7 @@ export const visitor = (cookies: Pick<Cookies, 'get'>): Person | null => personW
 /** What the home page shows whoever is signed in. */
 export function shownTo(cookies: Pick<Cookies, 'get'>) {
   const person = visitor(cookies);
-  return { signedIn: person && { role: person.role, phones: phonesOf(database(), person) } };
+  if (person === null) return { signedIn: null };
+  const canStop = person.role === 'contact' || stopperOf(database(), person.ownerId).canStop;
+  return { signedIn: { role: person.role, canStop, phones: phonesOf(database(), person) } };
 }
