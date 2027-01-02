@@ -5,6 +5,6 @@ Stolen mode for Android: an Android device owner app and the relay server that s
 | Folder | What it is | License |
 | --- | --- | --- |
 | [android](android/README.md) | Android app, started from OwnDroid | [GPL-3.0](android/LICENSE.md), see [NOTICE](android/NOTICE.md) |
-| [relay](relay/README.md) | SvelteKit relay server, from App-Bootstrap-ADM, deployed by Coolify | [PolyForm Shield 1.0.0](relay/LICENSE) |
+| [relay](relay/README.md) | SvelteKit relay server, from App-Bootstrap-ADM, deployed by Coolify | [PolyForm Noncommercial 1.0.0](relay/LICENSE) |
 
 Each folder keeps its own license.

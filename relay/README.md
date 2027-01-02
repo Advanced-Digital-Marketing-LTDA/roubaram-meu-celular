@@ -167,4 +167,4 @@ Without a proxy to send the header, this container shows its pages but refuses t
 
 ## License
 
-This folder starts from App-Bootstrap-ADM and keeps its [PolyForm Shield License 1.0.0](LICENSE). See [commercial licensing](COMMERCIAL.md).
+This folder starts from App-Bootstrap-ADM and keeps its [PolyForm Noncommercial License 1.0.0](LICENSE). See [commercial licensing](COMMERCIAL.md).
